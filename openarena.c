@@ -217,6 +217,29 @@ oa_status oa_arena_alloc(oa_arena *arena, size_t size, size_t alignment,
     return OA_OK;
 }
 
+oa_status oa_arena_checkpoint_save(const oa_arena *arena,
+                                   oa_arena_checkpoint *out_checkpoint)
+{
+    if (arena == NULL || out_checkpoint == NULL) {
+        return OA_INVALID_ARGUMENT;
+    }
+
+    out_checkpoint->offset = arena->offset;
+    out_checkpoint->owner = arena;
+    return OA_OK;
+}
+
+oa_status oa_arena_rollback(oa_arena *arena, oa_arena_checkpoint checkpoint)
+{
+    if (arena == NULL || checkpoint.owner != arena ||
+        checkpoint.offset > arena->offset) {
+        return OA_INVALID_ARGUMENT;
+    }
+
+    arena->offset = checkpoint.offset;
+    return OA_OK;
+}
+
 size_t oa_arena_capacity(const oa_arena *arena)
 {
     return arena == NULL ? 0 : arena->capacity;
