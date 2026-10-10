@@ -38,6 +38,19 @@ enum {
     TRACKED_MAX = 64
 };
 
+static const size_t valid_alignments[] = { 1, 2, 4, 8, 16, 32, 64, 128, 256 };
+enum {
+    VALID_ALIGNMENT_COUNT =
+        sizeof(valid_alignments) / sizeof(valid_alignments[0])
+};
+
+static const size_t invalid_alignments[] = { 0,   3,   5,   6,    7,       12,
+                                             255, 257, 512, 1024, SIZE_MAX };
+enum {
+    INVALID_ALIGNMENT_COUNT =
+        sizeof(invalid_alignments) / sizeof(invalid_alignments[0])
+};
+
 /* ------------------------------------------------------------------ */
 /* Tracking allocator                                                  */
 /* ------------------------------------------------------------------ */
@@ -211,12 +224,277 @@ static void test_arena_options_copied(void)
     tracking_check_clean(&t);
 }
 
+static size_t expected_padding(unsigned char *base, size_t offset,
+                               size_t alignment)
+{
+    uintptr_t address = (uintptr_t)(base + offset);
+    uintptr_t remainder = address & (uintptr_t)(alignment - 1);
+    return (size_t)((alignment - remainder) & (alignment - 1));
+}
+
+static void test_arena_alignment_owned(void)
+{
+    void *sentinel = (void *)&sentinel;
+    (void)sentinel;
+
+    for (size_t a = 0; a < VALID_ALIGNMENT_COUNT; a++) {
+        size_t alignment = valid_alignments[a];
+        oa_arena *arena = NULL;
+        assert(oa_arena_create(4096, NULL, &arena) == OA_OK);
+
+        void *first = NULL;
+        assert(oa_arena_alloc(arena, 1, 1, &first) == OA_OK);
+        unsigned char *base = (unsigned char *)first;
+        assert(((uintptr_t)base % 256) == 0);
+        base[0] = 0x5A;
+
+        void *second = NULL;
+        assert(oa_arena_alloc(arena, 13, alignment, &second) == OA_OK);
+        size_t padding = expected_padding(base, 1, alignment);
+        assert(second == (void *)(base + 1 + padding));
+        assert(((uintptr_t)second % alignment) == 0);
+        assert(oa_arena_bytes_used(arena) == 1 + padding + 13);
+        assert(oa_arena_bytes_remaining(arena) == 4096 - (1 + padding + 13));
+
+        void *third = NULL;
+        assert(oa_arena_alloc(arena, 5, 1, &third) == OA_OK);
+        assert(third == (void *)(base + 1 + padding + 13));
+        assert(oa_arena_bytes_used(arena) == 1 + padding + 13 + 5);
+
+        assert(oa_arena_reset(arena) == OA_OK);
+        assert(oa_arena_bytes_used(arena) == 0);
+        assert(oa_arena_bytes_remaining(arena) == 4096);
+
+        void *again = NULL;
+        assert(oa_arena_alloc(arena, 7, 1, &again) == OA_OK);
+        assert(again == first);
+        /* Reset does not zero previously written memory. */
+        assert(((unsigned char *)first)[0] != 0);
+        oa_arena_destroy(arena);
+    }
+}
+
+static void test_arena_alignment_fixed(void)
+{
+    _Alignas(256) unsigned char storage[2048 + 256];
+    void *sentinel = (void *)&sentinel;
+    (void)sentinel;
+
+    static const size_t skews[] = { 0, 1, 2, 3, 5, 7, 8, 15, 16, 17 };
+    for (size_t s = 0; s < sizeof(skews) / sizeof(skews[0]); s++) {
+        unsigned char *buffer = storage + skews[s];
+        for (size_t a = 0; a < VALID_ALIGNMENT_COUNT; a++) {
+            size_t alignment = valid_alignments[a];
+            oa_arena *arena = NULL;
+            assert(oa_arena_create_fixed(buffer, 1500, NULL, &arena) == OA_OK);
+
+            void *first = NULL;
+            assert(oa_arena_alloc(arena, 1, 1, &first) == OA_OK);
+            unsigned char *base = (unsigned char *)first;
+            assert(base == buffer);
+            base[0] = 0xAB;
+
+            void *second = NULL;
+            assert(oa_arena_alloc(arena, 11, alignment, &second) == OA_OK);
+            size_t padding = expected_padding(base, 1, alignment);
+            assert(second == (void *)(base + 1 + padding));
+            assert(((uintptr_t)second % alignment) == 0);
+            assert(oa_arena_bytes_used(arena) == 1 + padding + 11);
+            assert(oa_arena_bytes_remaining(arena) ==
+                   1500 - (1 + padding + 11));
+            assert(base[0] == 0xAB);
+
+            oa_arena_destroy(arena);
+        }
+    }
+}
+
+static void test_arena_exact_fit_one_byte_short_padding_exhaustion(void)
+{
+    _Alignas(256) unsigned char storage[1024 + 256];
+
+    for (size_t a = 0; a < VALID_ALIGNMENT_COUNT; a++) {
+        size_t alignment = valid_alignments[a];
+        unsigned char *base = storage;
+        size_t padding = expected_padding(base + 1, 0, alignment);
+
+        /* Exact fit: 1 byte at offset 0, then padding + 5 bytes. */
+        {
+            oa_arena *arena = NULL;
+            size_t capacity = 1 + padding + 5;
+            assert(oa_arena_create_fixed(base, capacity, NULL, &arena) ==
+                   OA_OK);
+            void *first = NULL;
+            assert(oa_arena_alloc(arena, 1, 1, &first) == OA_OK);
+            assert(first == (void *)base);
+
+            void *second = NULL;
+            assert(oa_arena_alloc(arena, 5, alignment, &second) == OA_OK);
+            assert(second == (void *)(base + 1 + padding));
+            assert(((uintptr_t)second % alignment) == 0);
+            assert(oa_arena_bytes_used(arena) == capacity);
+            assert(oa_arena_bytes_remaining(arena) == 0);
+
+            void *sentinel = (void *)&sentinel;
+            assert(oa_arena_alloc(arena, 1, 1, &sentinel) == OA_EXHAUSTED);
+            assert(sentinel == (void *)&sentinel);
+            assert(oa_arena_bytes_used(arena) == capacity);
+            oa_arena_destroy(arena);
+        }
+
+        /* One byte short: size 5 cannot fit, size 4 fits exactly. */
+        {
+            oa_arena *arena = NULL;
+            size_t capacity = 1 + padding + 4;
+            assert(oa_arena_create_fixed(base, capacity, NULL, &arena) ==
+                   OA_OK);
+            void *first = NULL;
+            assert(oa_arena_alloc(arena, 1, 1, &first) == OA_OK);
+
+            void *sentinel = (void *)&sentinel;
+            assert(oa_arena_alloc(arena, 5, alignment, &sentinel) ==
+                   OA_EXHAUSTED);
+            assert(sentinel == (void *)&sentinel);
+            assert(oa_arena_bytes_used(arena) == 1);
+
+            void *four = NULL;
+            assert(oa_arena_alloc(arena, 4, alignment, &four) == OA_OK);
+            assert(((uintptr_t)four % alignment) == 0);
+            assert(oa_arena_bytes_used(arena) == capacity);
+            oa_arena_destroy(arena);
+        }
+
+        /* Padding exhaustion: room for the size but not the padding. */
+        if (padding > 0) {
+            oa_arena *arena = NULL;
+            size_t capacity = 1 + padding - 1;
+            assert(oa_arena_create_fixed(base, capacity, NULL, &arena) ==
+                   OA_OK);
+            void *first = NULL;
+            assert(oa_arena_alloc(arena, 1, 1, &first) == OA_OK);
+            assert(oa_arena_bytes_used(arena) == 1);
+
+            void *sentinel = (void *)&sentinel;
+            assert(oa_arena_alloc(arena, 1, alignment, &sentinel) ==
+                   OA_EXHAUSTED);
+            assert(sentinel == (void *)&sentinel);
+            assert(oa_arena_bytes_used(arena) == 1);
+            oa_arena_destroy(arena);
+        }
+    }
+}
+
+static void test_arena_invalid_inputs(void)
+{
+    unsigned char buffer[64];
+    oa_arena *arena = NULL;
+    assert(oa_arena_create_fixed(buffer, sizeof(buffer), NULL, &arena) ==
+           OA_OK);
+
+    void *sentinel = (void *)&sentinel;
+    (void)sentinel;
+
+    for (size_t i = 0; i < INVALID_ALIGNMENT_COUNT; i++) {
+        void *out = (void *)&sentinel;
+        assert(oa_arena_alloc(arena, 1, invalid_alignments[i], &out) ==
+               OA_ALIGNMENT_INVALID);
+        assert(out == (void *)&sentinel);
+    }
+
+    size_t largest_power = (size_t)1 << (sizeof(size_t) * CHAR_BIT - 1);
+    void *out = (void *)&sentinel;
+    assert(oa_arena_alloc(arena, 1, largest_power, &out) ==
+           OA_ALIGNMENT_INVALID);
+    assert(out == (void *)&sentinel);
+
+    assert(oa_arena_alloc(arena, 0, 8, &sentinel) == OA_INVALID_ARGUMENT);
+    assert(sentinel == (void *)&sentinel);
+    assert(oa_arena_alloc(arena, 1, 8, NULL) == OA_INVALID_ARGUMENT);
+    assert(oa_arena_bytes_used(arena) == 0);
+
+    oa_arena_destroy(arena);
+}
+
+static void test_arena_size_max_boundaries(void)
+{
+    void *sentinel = (void *)&sentinel;
+    (void)sentinel;
+
+    /* Owned creation with unusable capacities never reaches the allocator. */
+    tracking_allocator t;
+    tracking_init(&t);
+    oa_options options;
+    options.allocator.alloc = tracking_alloc;
+    options.allocator.free = tracking_free;
+    options.allocator.context = &t;
+
+    oa_arena *arena = MARKER_ARENA;
+    assert(oa_arena_create(SIZE_MAX, &options, &arena) == OA_OUT_OF_MEMORY);
+    assert(arena == MARKER_ARENA);
+    assert(t.alloc_calls == 0);
+    arena = MARKER_ARENA;
+    assert(oa_arena_create(SIZE_MAX - 254, &options, &arena) ==
+           OA_OUT_OF_MEMORY);
+    assert(arena == MARKER_ARENA);
+    assert(t.alloc_calls == 0);
+
+    /* Tiny fixed arena: near-SIZE_MAX requests must fail without overflow. */
+    unsigned char buffer[64];
+    arena = NULL;
+    assert(oa_arena_create_fixed(buffer, sizeof(buffer), NULL, &arena) ==
+           OA_OK);
+
+    static const size_t huge_sizes[] = { SIZE_MAX,      SIZE_MAX - 1,
+                                         SIZE_MAX / 2,  SIZE_MAX / 2 + 1,
+                                         SIZE_MAX - 63, SIZE_MAX - 100 };
+    for (size_t i = 0; i < sizeof(huge_sizes) / sizeof(huge_sizes[0]); i++) {
+        void *out = (void *)&sentinel;
+        assert(oa_arena_alloc(arena, huge_sizes[i], 1, &out) == OA_EXHAUSTED);
+        assert(out == (void *)&sentinel);
+        assert(oa_arena_bytes_used(arena) == 0);
+        assert(oa_arena_bytes_remaining(arena) == 64);
+
+        void *out2 = (void *)&sentinel;
+        assert(oa_arena_alloc(arena, huge_sizes[i], 256, &out2) ==
+               OA_EXHAUSTED);
+        assert(out2 == (void *)&sentinel);
+        assert(oa_arena_bytes_used(arena) == 0);
+    }
+
+    /* Exact boundary: capacity 64, offset 1 after the first allocation. */
+    void *first = NULL;
+    assert(oa_arena_alloc(arena, 1, 1, &first) == OA_OK);
+    void *rest = NULL;
+    assert(oa_arena_alloc(arena, 63, 1, &rest) == OA_OK);
+    assert(rest == (void *)(((unsigned char *)first) + 1));
+    assert(oa_arena_bytes_used(arena) == 64);
+    assert(oa_arena_bytes_remaining(arena) == 0);
+
+    void *out3 = (void *)&sentinel;
+    assert(oa_arena_alloc(arena, 1, 1, &out3) == OA_EXHAUSTED);
+    assert(out3 == (void *)&sentinel);
+    assert(oa_arena_bytes_used(arena) == 64);
+
+    assert(oa_arena_reset(arena) == OA_OK);
+    void *out4 = (void *)&sentinel;
+    assert(oa_arena_alloc(arena, SIZE_MAX, 8, &out4) == OA_EXHAUSTED);
+    assert(out4 == (void *)&sentinel);
+    assert(oa_arena_bytes_used(arena) == 0);
+
+    oa_arena_destroy(arena);
+}
+
 int main(void)
 {
     test_status_strings();
     test_arena_null_arguments();
     test_arena_create_and_getters();
     test_arena_options_copied();
+    test_arena_alignment_owned();
+    test_arena_alignment_fixed();
+    test_arena_exact_fit_one_byte_short_padding_exhaustion();
+    test_arena_invalid_inputs();
+    test_arena_size_max_boundaries();
     puts("all openarena tests passed");
     return 0;
 }
