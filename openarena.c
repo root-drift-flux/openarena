@@ -37,6 +37,20 @@ struct oa_arena {
     size_t offset;
 };
 
+struct oa_pool {
+    oa_allocator allocator;
+    unsigned char *storage;
+    unsigned char *raw_storage;
+    unsigned char *occupied;
+    size_t *free_stack;
+    size_t block_size;
+    size_t stride;
+    size_t block_count;
+    size_t alignment;
+    size_t in_use;
+    size_t free_count;
+};
+
 static void *default_alloc(void *context, size_t size)
 {
     (void)context;
@@ -253,4 +267,177 @@ size_t oa_arena_bytes_used(const oa_arena *arena)
 size_t oa_arena_bytes_remaining(const oa_arena *arena)
 {
     return arena == NULL ? 0 : arena->capacity - arena->offset;
+}
+
+oa_status oa_pool_create(size_t block_size, size_t block_count,
+                         size_t alignment, const oa_options *options,
+                         oa_pool **out_pool)
+{
+    if (out_pool == NULL || block_size == 0 || block_count == 0) {
+        return OA_INVALID_ARGUMENT;
+    }
+
+    oa_status status = validate_alignment(alignment);
+    if (status != OA_OK) {
+        return status;
+    }
+
+    if (block_size > SIZE_MAX - (alignment - 1)) {
+        return OA_OUT_OF_MEMORY;
+    }
+    size_t stride = (block_size + (alignment - 1)) & ~(alignment - 1);
+    if (block_count > SIZE_MAX / stride) {
+        return OA_OUT_OF_MEMORY;
+    }
+    size_t storage_bytes = stride * block_count;
+    if (storage_bytes > SIZE_MAX - (alignment - 1)) {
+        return OA_OUT_OF_MEMORY;
+    }
+    if (block_count > SIZE_MAX / sizeof(size_t)) {
+        return OA_OUT_OF_MEMORY;
+    }
+
+    oa_allocator allocator = resolve_allocator(options);
+    oa_pool *pool = allocator.alloc(allocator.context, sizeof(*pool));
+    if (pool == NULL) {
+        return OA_OUT_OF_MEMORY;
+    }
+
+    unsigned char *occupied = allocator.alloc(allocator.context, block_count);
+    if (occupied == NULL) {
+        allocator.free(allocator.context, pool);
+        return OA_OUT_OF_MEMORY;
+    }
+    memset(occupied, 0, block_count);
+
+    size_t *free_stack =
+        allocator.alloc(allocator.context, block_count * sizeof(*free_stack));
+    if (free_stack == NULL) {
+        allocator.free(allocator.context, occupied);
+        allocator.free(allocator.context, pool);
+        return OA_OUT_OF_MEMORY;
+    }
+    for (size_t i = 0; i < block_count; i++) {
+        free_stack[i] = block_count - 1 - i;
+    }
+
+    unsigned char *raw =
+        allocator.alloc(allocator.context, storage_bytes + (alignment - 1));
+    if (raw == NULL) {
+        allocator.free(allocator.context, free_stack);
+        allocator.free(allocator.context, occupied);
+        allocator.free(allocator.context, pool);
+        return OA_OUT_OF_MEMORY;
+    }
+    unsigned char *storage = align_pointer(raw, alignment);
+
+    pool->allocator = allocator;
+    pool->storage = storage;
+    pool->raw_storage = raw;
+    pool->occupied = occupied;
+    pool->free_stack = free_stack;
+    pool->block_size = block_size;
+    pool->stride = stride;
+    pool->block_count = block_count;
+    pool->alignment = alignment;
+    pool->in_use = 0;
+    pool->free_count = block_count;
+    *out_pool = pool;
+    return OA_OK;
+}
+
+void oa_pool_destroy(oa_pool *pool)
+{
+    if (pool == NULL) {
+        return;
+    }
+
+    oa_allocator allocator = pool->allocator;
+    allocator.free(allocator.context, pool->raw_storage);
+    allocator.free(allocator.context, pool->occupied);
+    allocator.free(allocator.context, pool->free_stack);
+    allocator.free(allocator.context, pool);
+}
+
+oa_status oa_pool_alloc(oa_pool *pool, void **out_ptr)
+{
+    if (pool == NULL || out_ptr == NULL) {
+        return OA_INVALID_ARGUMENT;
+    }
+    if (pool->free_count == 0) {
+        return OA_EXHAUSTED;
+    }
+
+    size_t index = pool->free_stack[--pool->free_count];
+    pool->occupied[index] = 1;
+    pool->in_use++;
+    *out_ptr = pool->storage + index * pool->stride;
+    return OA_OK;
+}
+
+oa_status oa_pool_free(oa_pool *pool, void *ptr)
+{
+    if (pool == NULL) {
+        return OA_INVALID_ARGUMENT;
+    }
+    if (ptr == NULL) {
+        return OA_INVALID_FREE;
+    }
+
+    uintptr_t address = (uintptr_t)ptr;
+    uintptr_t base = (uintptr_t)pool->storage;
+    if (address < base) {
+        return OA_INVALID_FREE;
+    }
+    uintptr_t offset = address - base;
+    if (offset % pool->stride != 0) {
+        return OA_INVALID_FREE;
+    }
+    uintptr_t index = offset / pool->stride;
+    if (index >= (uintptr_t)pool->block_count) {
+        return OA_INVALID_FREE;
+    }
+    if (pool->occupied[index] == 0) {
+        return OA_INVALID_FREE;
+    }
+
+    pool->occupied[index] = 0;
+    pool->in_use--;
+    pool->free_stack[pool->free_count++] = (size_t)index;
+    return OA_OK;
+}
+
+oa_status oa_pool_reset(oa_pool *pool)
+{
+    if (pool == NULL) {
+        return OA_INVALID_ARGUMENT;
+    }
+
+    memset(pool->occupied, 0, pool->block_count);
+    for (size_t i = 0; i < pool->block_count; i++) {
+        pool->free_stack[i] = pool->block_count - 1 - i;
+    }
+    pool->free_count = pool->block_count;
+    pool->in_use = 0;
+    return OA_OK;
+}
+
+size_t oa_pool_block_size(const oa_pool *pool)
+{
+    return pool == NULL ? 0 : pool->block_size;
+}
+
+size_t oa_pool_capacity(const oa_pool *pool)
+{
+    return pool == NULL ? 0 : pool->block_count;
+}
+
+size_t oa_pool_in_use(const oa_pool *pool)
+{
+    return pool == NULL ? 0 : pool->in_use;
+}
+
+size_t oa_pool_available(const oa_pool *pool)
+{
+    return pool == NULL ? 0 : pool->block_count - pool->in_use;
 }
