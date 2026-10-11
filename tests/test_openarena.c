@@ -484,6 +484,92 @@ static void test_arena_size_max_boundaries(void)
     oa_arena_destroy(arena);
 }
 
+static void test_arena_checkpoints(void)
+{
+    _Alignas(64) unsigned char storage[512];
+    oa_arena *arena = NULL;
+    assert(oa_arena_create_fixed(storage, sizeof(storage), NULL, &arena) ==
+           OA_OK);
+
+    oa_arena_checkpoint cp0;
+    assert(oa_arena_checkpoint_save(arena, &cp0) == OA_OK);
+    assert(cp0.offset == 0);
+    assert(cp0.owner == arena);
+
+    void *first = NULL;
+    assert(oa_arena_alloc(arena, 16, 8, &first) == OA_OK);
+    ((unsigned char *)first)[0] = 0x5A;
+    assert(oa_arena_bytes_used(arena) == 16);
+
+    oa_arena_checkpoint cp1;
+    assert(oa_arena_checkpoint_save(arena, &cp1) == OA_OK);
+    assert(cp1.offset == 16);
+
+    void *second = NULL;
+    assert(oa_arena_alloc(arena, 32, 16, &second) == OA_OK);
+    assert(oa_arena_bytes_used(arena) == 48);
+
+    oa_arena_checkpoint cp2;
+    assert(oa_arena_checkpoint_save(arena, &cp2) == OA_OK);
+    assert(cp2.offset == 48);
+
+    void *third = NULL;
+    assert(oa_arena_alloc(arena, 8, 1, &third) == OA_OK);
+    assert(oa_arena_bytes_used(arena) == 56);
+
+    /* Successful rollback discards only later allocations. */
+    assert(oa_arena_rollback(arena, cp1) == OA_OK);
+    assert(oa_arena_bytes_used(arena) == 16);
+    assert(oa_arena_bytes_remaining(arena) == 496);
+    assert(((unsigned char *)first)[0] == 0x5A);
+
+    /* Repeated rollback to the same checkpoint succeeds. */
+    assert(oa_arena_rollback(arena, cp1) == OA_OK);
+    assert(oa_arena_bytes_used(arena) == 16);
+    assert(oa_arena_rollback(arena, cp0) == OA_OK);
+    assert(oa_arena_bytes_used(arena) == 0);
+
+    /* Allocation from offset 0 gives the first address again. */
+    void *again = NULL;
+    assert(oa_arena_alloc(arena, 4, 1, &again) == OA_OK);
+    assert(again == first);
+    assert(oa_arena_bytes_used(arena) == 4);
+
+    /* Future checkpoints are rejected and leave the arena unchanged. */
+    assert(oa_arena_rollback(arena, cp1) == OA_INVALID_ARGUMENT);
+    assert(oa_arena_bytes_used(arena) == 4);
+    assert(oa_arena_rollback(arena, cp2) == OA_INVALID_ARGUMENT);
+    assert(oa_arena_bytes_used(arena) == 4);
+
+    /* Wrong-arena checkpoints are rejected. */
+    oa_arena *other = NULL;
+    assert(oa_arena_create_fixed(storage, 64, NULL, &other) == OA_OK);
+    oa_arena_checkpoint other_cp;
+    assert(oa_arena_checkpoint_save(other, &other_cp) == OA_OK);
+    assert(oa_arena_rollback(arena, other_cp) == OA_INVALID_ARGUMENT);
+    assert(oa_arena_bytes_used(arena) == 4);
+    assert(oa_arena_rollback(other, cp0) == OA_INVALID_ARGUMENT);
+    assert(oa_arena_bytes_used(other) == 0);
+
+    /* NULL arguments. */
+    assert(oa_arena_checkpoint_save(arena, NULL) == OA_INVALID_ARGUMENT);
+    oa_arena_checkpoint bad = { 0, NULL };
+    assert(oa_arena_rollback(arena, bad) == OA_INVALID_ARGUMENT);
+    assert(oa_arena_bytes_used(arena) == 4);
+
+    /* A checkpoint taken before reset becomes a future offset. */
+    oa_arena_checkpoint before_reset;
+    assert(oa_arena_checkpoint_save(arena, &before_reset) == OA_OK);
+    assert(before_reset.offset == 4);
+    assert(oa_arena_reset(arena) == OA_OK);
+    assert(oa_arena_bytes_used(arena) == 0);
+    assert(oa_arena_rollback(arena, before_reset) == OA_INVALID_ARGUMENT);
+    assert(oa_arena_bytes_used(arena) == 0);
+
+    oa_arena_destroy(arena);
+    oa_arena_destroy(other);
+}
+
 int main(void)
 {
     test_status_strings();
@@ -495,6 +581,7 @@ int main(void)
     test_arena_exact_fit_one_byte_short_padding_exhaustion();
     test_arena_invalid_inputs();
     test_arena_size_max_boundaries();
+    test_arena_checkpoints();
     puts("all openarena tests passed");
     return 0;
 }
