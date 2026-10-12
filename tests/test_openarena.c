@@ -19,6 +19,7 @@ static unsigned char marker_storage[16];
 /* Volatile so the analyzer cannot fold these into enum-range constants. */
 static volatile int raw_status_values[2] = { 12345, -99 };
 #define MARKER_ARENA ((oa_arena *)&marker_storage[0])
+#define MARKER_POOL ((oa_pool *)&marker_storage[0])
 #define MARKER_VOID ((void *)&marker_storage[0])
 
 /* Builds out-of-range status values without constant enum casts. */
@@ -570,6 +571,178 @@ static void test_arena_checkpoints(void)
     oa_arena_destroy(other);
 }
 
+/* ------------------------------------------------------------------ */
+/* Pool unit tests                                                     */
+/* ------------------------------------------------------------------ */
+
+static void test_pool_null_arguments(void)
+{
+    oa_pool *pool = MARKER_POOL;
+    void *out = MARKER_VOID;
+
+    assert(oa_pool_create(0, 4, 1, NULL, &pool) == OA_INVALID_ARGUMENT);
+    assert(oa_pool_create(16, 0, 1, NULL, &pool) == OA_INVALID_ARGUMENT);
+    assert(oa_pool_create(16, 4, 1, NULL, NULL) == OA_INVALID_ARGUMENT);
+    assert(oa_pool_create(16, 4, 0, NULL, &pool) == OA_ALIGNMENT_INVALID);
+    assert(oa_pool_create(16, 4, 3, NULL, &pool) == OA_ALIGNMENT_INVALID);
+    assert(oa_pool_create(16, 4, 512, NULL, &pool) == OA_ALIGNMENT_INVALID);
+    assert(oa_pool_create(16, 4, SIZE_MAX, NULL, &pool) ==
+           OA_ALIGNMENT_INVALID);
+    assert(pool == MARKER_POOL);
+
+    assert(oa_pool_alloc(NULL, &out) == OA_INVALID_ARGUMENT);
+    oa_pool *real = NULL;
+    assert(oa_pool_create(16, 2, 8, NULL, &real) == OA_OK);
+    assert(oa_pool_alloc(real, NULL) == OA_INVALID_ARGUMENT);
+    assert(oa_pool_free(NULL, out) == OA_INVALID_ARGUMENT);
+    assert(oa_pool_free(real, NULL) == OA_INVALID_FREE);
+    assert(oa_pool_reset(NULL) == OA_INVALID_ARGUMENT);
+
+    assert(oa_pool_block_size(NULL) == 0);
+    assert(oa_pool_capacity(NULL) == 0);
+    assert(oa_pool_in_use(NULL) == 0);
+    assert(oa_pool_available(NULL) == 0);
+    oa_pool_destroy(NULL);
+    oa_pool_destroy(real);
+}
+
+static void test_pool_alignment_and_stride(void)
+{
+    static const struct {
+        size_t block_size;
+        size_t alignment;
+    } cases[] = {
+        { 1, 1 },    { 1, 2 },     { 1, 256 },   { 13, 1 },
+        { 13, 16 },  { 13, 32 },   { 7, 8 },     { 64, 64 },
+        { 64, 128 }, { 128, 256 }, { 256, 256 },
+    };
+
+    void *sentinel = (void *)&sentinel;
+    (void)sentinel;
+
+    for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        size_t block_size = cases[c].block_size;
+        size_t alignment = cases[c].alignment;
+        size_t stride = (block_size + alignment - 1) & ~(alignment - 1);
+
+        oa_pool *pool = NULL;
+        assert(oa_pool_create(block_size, 3, alignment, NULL, &pool) == OA_OK);
+        assert(oa_pool_block_size(pool) == block_size);
+        assert(oa_pool_capacity(pool) == 3);
+        assert(oa_pool_in_use(pool) == 0);
+        assert(oa_pool_available(pool) == 3);
+
+        void *blocks[3];
+        for (size_t i = 0; i < 3; i++) {
+            assert(oa_pool_alloc(pool, &blocks[i]) == OA_OK);
+            assert(blocks[i] != NULL);
+            assert(((uintptr_t)blocks[i] % alignment) == 0);
+            assert(oa_pool_in_use(pool) == i + 1);
+            assert(oa_pool_available(pool) == 3 - (i + 1));
+            for (size_t j = 0; j < i; j++) {
+                uintptr_t a = (uintptr_t)blocks[j];
+                uintptr_t b = (uintptr_t)blocks[i];
+                assert(a + block_size <= b || b + block_size <= a);
+            }
+        }
+
+        /* Sort addresses to verify the exact stride between neighbors. */
+        for (size_t i = 1; i < 3; i++) {
+            void *value = blocks[i];
+            size_t j = i;
+            while (j > 0 && (uintptr_t)blocks[j - 1] > (uintptr_t)value) {
+                blocks[j] = blocks[j - 1];
+                j--;
+            }
+            blocks[j] = value;
+        }
+        for (size_t i = 1; i < 3; i++) {
+            assert((uintptr_t)blocks[i] - (uintptr_t)blocks[i - 1] == stride);
+        }
+
+        void *extra = (void *)&sentinel;
+        assert(oa_pool_alloc(pool, &extra) == OA_EXHAUSTED);
+        assert(extra == (void *)&sentinel);
+        assert(oa_pool_in_use(pool) == 3);
+
+        for (size_t i = 0; i < 3; i++) {
+            assert(oa_pool_free(pool, blocks[i]) == OA_OK);
+            assert(oa_pool_available(pool) == i + 1);
+        }
+        for (size_t i = 0; i < 3; i++) {
+            assert(oa_pool_free(pool, blocks[i]) == OA_INVALID_FREE);
+        }
+        assert(oa_pool_in_use(pool) == 0);
+
+        assert(oa_pool_reset(pool) == OA_OK);
+        void *again = NULL;
+        assert(oa_pool_alloc(pool, &again) == OA_OK);
+        assert(((uintptr_t)again % alignment) == 0);
+        oa_pool_destroy(pool);
+    }
+}
+
+static void test_pool_every_alignment_returns_aligned_blocks(void)
+{
+    for (size_t a = 0; a < VALID_ALIGNMENT_COUNT; a++) {
+        size_t alignment = valid_alignments[a];
+        oa_pool *pool = NULL;
+        assert(oa_pool_create(13, 5, alignment, NULL, &pool) == OA_OK);
+
+        void *blocks[5];
+        for (size_t i = 0; i < 5; i++) {
+            assert(oa_pool_alloc(pool, &blocks[i]) == OA_OK);
+            assert(((uintptr_t)blocks[i] % alignment) == 0);
+            for (size_t j = 0; j < i; j++) {
+                uintptr_t x = (uintptr_t)blocks[j];
+                uintptr_t y = (uintptr_t)blocks[i];
+                assert(x + 13 <= y || y + 13 <= x);
+            }
+        }
+        void *sentinel = (void *)&sentinel;
+        assert(oa_pool_alloc(pool, &sentinel) == OA_EXHAUSTED);
+        assert(sentinel == (void *)&sentinel);
+        for (size_t i = 0; i < 5; i++) {
+            assert(oa_pool_free(pool, blocks[i]) == OA_OK);
+        }
+        assert(oa_pool_in_use(pool) == 0);
+        assert(oa_pool_available(pool) == 5);
+        oa_pool_destroy(pool);
+    }
+}
+
+static void test_pool_options_copied(void)
+{
+    tracking_allocator t;
+    tracking_init(&t);
+
+    oa_options options;
+    options.allocator.alloc = tracking_alloc;
+    options.allocator.free = tracking_free;
+    options.allocator.context = &t;
+
+    oa_pool *pool = NULL;
+    assert(oa_pool_create(13, 4, 256, &options, &pool) == OA_OK);
+    assert(t.alloc_calls == 4);
+    assert(t.live_blocks == 4);
+
+    options.allocator.alloc = NULL;
+    options.allocator.free = NULL;
+    options.allocator.context = NULL;
+
+    void *block = NULL;
+    assert(oa_pool_alloc(pool, &block) == OA_OK);
+    assert(((uintptr_t)block % 256) == 0);
+    assert(oa_pool_free(pool, block) == OA_OK);
+    assert(t.alloc_calls == 4);
+    assert(t.free_calls == 0);
+
+    oa_pool_destroy(pool);
+    assert(t.free_calls == 4);
+    assert(t.live_blocks == 0);
+    tracking_check_clean(&t);
+}
+
 int main(void)
 {
     test_status_strings();
@@ -582,6 +755,10 @@ int main(void)
     test_arena_invalid_inputs();
     test_arena_size_max_boundaries();
     test_arena_checkpoints();
+    test_pool_null_arguments();
+    test_pool_alignment_and_stride();
+    test_pool_every_alignment_returns_aligned_blocks();
+    test_pool_options_copied();
     puts("all openarena tests passed");
     return 0;
 }
