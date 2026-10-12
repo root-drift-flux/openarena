@@ -711,6 +711,149 @@ static void test_pool_every_alignment_returns_aligned_blocks(void)
     }
 }
 
+static void test_pool_free_reuse_and_invalid_frees(void)
+{
+    oa_pool *pool = NULL;
+    assert(oa_pool_create(24, 4, 16, NULL, &pool) == OA_OK);
+
+    void *blocks[4];
+    for (size_t i = 0; i < 4; i++) {
+        assert(oa_pool_alloc(pool, &blocks[i]) == OA_OK);
+    }
+    assert(oa_pool_in_use(pool) == 4);
+    assert(oa_pool_available(pool) == 0);
+
+    void *sentinel = (void *)&sentinel;
+    (void)sentinel;
+
+    /* Exhaustion leaves *out_ptr untouched. */
+    void *extra = (void *)&sentinel;
+    assert(oa_pool_alloc(pool, &extra) == OA_EXHAUSTED);
+    assert(extra == (void *)&sentinel);
+    assert(oa_pool_in_use(pool) == 4);
+
+    /* Free then reuse: the freed block is handed out again. */
+    assert(oa_pool_free(pool, blocks[2]) == OA_OK);
+    assert(oa_pool_in_use(pool) == 3);
+    assert(oa_pool_available(pool) == 1);
+    assert(oa_pool_free(pool, blocks[2]) == OA_INVALID_FREE);
+    assert(oa_pool_in_use(pool) == 3);
+
+    void *reused = NULL;
+    assert(oa_pool_alloc(pool, &reused) == OA_OK);
+    assert(reused == blocks[2]);
+    assert(oa_pool_in_use(pool) == 4);
+
+    /* Invalid free arguments. */
+    int foreign = 0;
+    void *stack_ptr = &foreign;
+    assert(oa_pool_free(pool, stack_ptr) == OA_INVALID_FREE);
+    assert(oa_pool_in_use(pool) == 4);
+
+    unsigned char *first = (unsigned char *)blocks[0];
+    assert(oa_pool_free(pool, first + 1) == OA_INVALID_FREE);
+    assert(oa_pool_free(pool, first + 16) == OA_INVALID_FREE);
+    assert(oa_pool_free(pool, first + 24) == OA_INVALID_FREE);
+    assert(oa_pool_free(pool, first + 31) == OA_INVALID_FREE);
+    assert(oa_pool_in_use(pool) == 4);
+
+    /* Foreign pool block. */
+    oa_pool *other = NULL;
+    assert(oa_pool_create(24, 4, 16, NULL, &other) == OA_OK);
+    void *foreign_block = NULL;
+    assert(oa_pool_alloc(other, &foreign_block) == OA_OK);
+    assert(oa_pool_free(pool, foreign_block) == OA_INVALID_FREE);
+    assert(oa_pool_in_use(pool) == 4);
+    assert(oa_pool_in_use(other) == 1);
+    assert(oa_pool_free(other, foreign_block) == OA_OK);
+    oa_pool_destroy(other);
+
+    /* A pointer one stride past the last block is out of range. */
+    /* Block stride is 32 here, so these point at the slot after the last
+     * block and at an interior byte of the first block. */
+    void *max_block = blocks[0];
+    void *min_block = blocks[0];
+    for (size_t i = 1; i < 4; i++) {
+        if ((uintptr_t)blocks[i] > (uintptr_t)max_block) {
+            max_block = blocks[i];
+        }
+        if ((uintptr_t)blocks[i] < (uintptr_t)min_block) {
+            min_block = blocks[i];
+        }
+    }
+    assert(oa_pool_free(pool, (unsigned char *)max_block + 32) ==
+           OA_INVALID_FREE);
+    assert(oa_pool_free(pool, (unsigned char *)min_block + 16) ==
+           OA_INVALID_FREE);
+    assert(oa_pool_in_use(pool) == 4);
+
+    /* Double free must not corrupt the free-list accounting. */
+    assert(oa_pool_free(pool, blocks[0]) == OA_OK);
+    assert(oa_pool_free(pool, blocks[0]) == OA_INVALID_FREE);
+    void *re = NULL;
+    assert(oa_pool_alloc(pool, &re) == OA_OK);
+    assert(re == blocks[0]);
+    assert(oa_pool_free(pool, re) == OA_OK);
+    assert(oa_pool_free(pool, blocks[1]) == OA_OK);
+    assert(oa_pool_free(pool, blocks[2]) == OA_OK);
+    assert(oa_pool_free(pool, blocks[3]) == OA_OK);
+    assert(oa_pool_free(pool, blocks[0]) == OA_INVALID_FREE);
+    assert(oa_pool_free(pool, blocks[1]) == OA_INVALID_FREE);
+    assert(oa_pool_free(pool, blocks[2]) == OA_INVALID_FREE);
+    assert(oa_pool_free(pool, blocks[3]) == OA_INVALID_FREE);
+
+    void *reblocks[4];
+    for (size_t i = 0; i < 4; i++) {
+        assert(oa_pool_alloc(pool, &reblocks[i]) == OA_OK);
+    }
+    void *extra2 = (void *)&sentinel;
+    assert(oa_pool_alloc(pool, &extra2) == OA_EXHAUSTED);
+    assert(extra2 == (void *)&sentinel);
+
+    for (size_t i = 0; i < 4; i++) {
+        assert(oa_pool_free(pool, reblocks[i]) == OA_OK);
+    }
+    oa_pool_destroy(pool);
+}
+
+static void test_pool_reset_does_not_zero(void)
+{
+    oa_pool *pool = NULL;
+    assert(oa_pool_create(32, 4, 8, NULL, &pool) == OA_OK);
+
+    void *blocks[4];
+    for (size_t i = 0; i < 4; i++) {
+        assert(oa_pool_alloc(pool, &blocks[i]) == OA_OK);
+        memset(blocks[i], 0xA5, 32);
+    }
+    assert(oa_pool_reset(pool) == OA_OK);
+    assert(oa_pool_in_use(pool) == 0);
+    assert(oa_pool_available(pool) == 4);
+
+    for (size_t i = 0; i < 4; i++) {
+        assert(oa_pool_alloc(pool, &blocks[i]) == OA_OK);
+    }
+    for (size_t i = 0; i < 4; i++) {
+        const unsigned char *bytes = (const unsigned char *)blocks[i];
+        assert(bytes[0] == 0xA5);
+        assert(bytes[15] == 0xA5);
+        assert(bytes[31] == 0xA5);
+    }
+
+    /* After reset, previously allocated pointers are invalid to free. */
+    void *old[4];
+    for (size_t i = 0; i < 4; i++) {
+        old[i] = blocks[i];
+    }
+    assert(oa_pool_reset(pool) == OA_OK);
+    for (size_t i = 0; i < 4; i++) {
+        assert(oa_pool_free(pool, old[i]) == OA_INVALID_FREE);
+    }
+    assert(oa_pool_in_use(pool) == 0);
+
+    oa_pool_destroy(pool);
+}
+
 static void test_pool_options_copied(void)
 {
     tracking_allocator t;
@@ -759,6 +902,8 @@ int main(void)
     test_pool_alignment_and_stride();
     test_pool_every_alignment_returns_aligned_blocks();
     test_pool_options_copied();
+    test_pool_free_reuse_and_invalid_frees();
+    test_pool_reset_does_not_zero();
     puts("all openarena tests passed");
     return 0;
 }
