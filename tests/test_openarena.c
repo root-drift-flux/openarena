@@ -73,6 +73,12 @@ static void tracking_init(tracking_allocator *t)
     memset(t, 0, sizeof(*t));
 }
 
+static void tracking_arm(tracking_allocator *t, size_t fail_after)
+{
+    t->fail_after = fail_after;
+    t->fail_enabled = 1;
+}
+
 static void *tracking_alloc(void *context, size_t size)
 {
     tracking_allocator *t = context;
@@ -120,6 +126,58 @@ static void tracking_check_clean(const tracking_allocator *t)
     assert(t->null_free_seen == 0);
     assert(t->invalid_free_seen == 0);
     assert(t->live_blocks == 0);
+}
+
+/* One-sided default fallback counters. */
+static int fallback_alloc_calls;
+static int fallback_free_calls;
+static int fallback_null_free_seen;
+
+static void fallback_reset(void)
+{
+    fallback_alloc_calls = 0;
+    fallback_free_calls = 0;
+    fallback_null_free_seen = 0;
+}
+
+static void *fallback_alloc(void *context, size_t size)
+{
+    (void)context;
+    fallback_alloc_calls++;
+    return malloc(size);
+}
+
+static void fallback_free(void *context, void *ptr)
+{
+    (void)context;
+    fallback_free_calls++;
+    if (ptr == NULL) {
+        fallback_null_free_seen = 1;
+        return;
+    }
+    free(ptr);
+}
+
+static int always_null_calls;
+static int always_null_free_calls;
+static int always_null_nonnull_free_seen;
+
+static void *always_null_alloc(void *context, size_t size)
+{
+    (void)context;
+    (void)size;
+    always_null_calls++;
+    return NULL;
+}
+
+static void always_null_free(void *context, void *ptr)
+{
+    (void)context;
+    always_null_free_calls++;
+    if (ptr == NULL) {
+        return;
+    }
+    always_null_nonnull_free_seen = 1;
 }
 
 /* ------------------------------------------------------------------ */
@@ -216,6 +274,181 @@ static void test_arena_options_copied(void)
 
     void *ptr = NULL;
     assert(oa_arena_alloc(arena, 8, 8, &ptr) == OA_OK);
+    assert(t.alloc_calls == 2);
+    assert(t.free_calls == 0);
+
+    oa_arena_destroy(arena);
+    assert(t.free_calls == 2);
+    assert(t.live_blocks == 0);
+    tracking_check_clean(&t);
+}
+
+static void test_arena_create_allocation_failure_sweep(void)
+{
+    for (size_t fail_at = 0; fail_at < 16; fail_at++) {
+        tracking_allocator t;
+        tracking_init(&t);
+        tracking_arm(&t, fail_at);
+
+        oa_options options;
+        options.allocator.alloc = tracking_alloc;
+        options.allocator.free = tracking_free;
+        options.allocator.context = &t;
+
+        oa_arena *arena = MARKER_ARENA;
+        oa_status status = oa_arena_create(128, &options, &arena);
+        if (status == OA_OK) {
+            assert(fail_at == 2);
+            assert(arena != MARKER_ARENA);
+            assert(t.alloc_calls == 2);
+            assert(t.free_calls == 0);
+            assert(t.live_blocks == 2);
+            oa_arena_destroy(arena);
+            assert(t.free_calls == 2);
+            assert(t.live_blocks == 0);
+            tracking_check_clean(&t);
+            break;
+        }
+
+        assert(status == OA_OUT_OF_MEMORY);
+        assert(arena == MARKER_ARENA);
+        assert(t.alloc_calls == fail_at + 1);
+        assert(t.free_calls == fail_at);
+        assert(t.live_blocks == 0);
+        tracking_check_clean(&t);
+    }
+}
+
+static void test_arena_fixed_allocation_failure_sweep(void)
+{
+    unsigned char buffer[64];
+
+    for (size_t fail_at = 0; fail_at < 16; fail_at++) {
+        tracking_allocator t;
+        tracking_init(&t);
+        tracking_arm(&t, fail_at);
+
+        oa_options options;
+        options.allocator.alloc = tracking_alloc;
+        options.allocator.free = tracking_free;
+        options.allocator.context = &t;
+
+        oa_arena *arena = MARKER_ARENA;
+        oa_status status =
+            oa_arena_create_fixed(buffer, sizeof(buffer), &options, &arena);
+        if (status == OA_OK) {
+            assert(fail_at == 1);
+            assert(arena != MARKER_ARENA);
+            assert(t.alloc_calls == 1);
+            assert(t.live_blocks == 1);
+            oa_arena_destroy(arena);
+            /* The caller buffer must never be freed. */
+            assert(t.free_calls == 1);
+            assert(t.live_blocks == 0);
+            tracking_check_clean(&t);
+            break;
+        }
+
+        assert(status == OA_OUT_OF_MEMORY);
+        assert(arena == MARKER_ARENA);
+        assert(t.alloc_calls == fail_at + 1);
+        assert(t.free_calls == fail_at);
+        assert(t.live_blocks == 0);
+        tracking_check_clean(&t);
+    }
+}
+
+static void test_arena_null_allocator_everywhere(void)
+{
+    always_null_calls = 0;
+    always_null_free_calls = 0;
+    always_null_nonnull_free_seen = 0;
+
+    oa_options options;
+    options.allocator.alloc = always_null_alloc;
+    options.allocator.free = always_null_free;
+    options.allocator.context = NULL;
+
+    oa_arena *arena = MARKER_ARENA;
+    assert(oa_arena_create(64, &options, &arena) == OA_OUT_OF_MEMORY);
+    assert(arena == MARKER_ARENA);
+    assert(always_null_calls == 1);
+    assert(always_null_free_calls == 0);
+
+    unsigned char buffer[16];
+    arena = MARKER_ARENA;
+    assert(oa_arena_create_fixed(buffer, sizeof(buffer), &options, &arena) ==
+           OA_OUT_OF_MEMORY);
+    assert(arena == MARKER_ARENA);
+    assert(always_null_calls == 2);
+    assert(always_null_free_calls == 0);
+    assert(always_null_nonnull_free_seen == 0);
+}
+
+static void test_arena_fallback_default_callbacks(void)
+{
+    oa_options options;
+
+    /* Custom alloc with a NULL free callback must use free for cleanup. */
+    fallback_reset();
+    options.allocator.alloc = fallback_alloc;
+    options.allocator.free = NULL;
+    options.allocator.context = NULL;
+
+    unsigned char buffer[32];
+    oa_arena *arena = NULL;
+    assert(oa_arena_create_fixed(buffer, sizeof(buffer), &options, &arena) ==
+           OA_OK);
+    assert(fallback_alloc_calls == 1);
+    assert(fallback_free_calls == 0);
+    oa_arena_destroy(arena);
+    assert(fallback_free_calls == 0);
+    assert(fallback_null_free_seen == 0);
+
+    /* Custom free callback with a NULL alloc callback must see malloc data. */
+    fallback_reset();
+    options.allocator.alloc = NULL;
+    options.allocator.free = fallback_free;
+    options.allocator.context = NULL;
+
+    arena = NULL;
+    assert(oa_arena_create_fixed(buffer, sizeof(buffer), &options, &arena) ==
+           OA_OK);
+    assert(fallback_alloc_calls == 0);
+    assert(fallback_free_calls == 0);
+    oa_arena_destroy(arena);
+    assert(fallback_free_calls == 1);
+    assert(fallback_null_free_seen == 0);
+}
+
+static void test_arena_operations_never_allocate(void)
+{
+    tracking_allocator t;
+    tracking_init(&t);
+
+    oa_options options;
+    options.allocator.alloc = tracking_alloc;
+    options.allocator.free = tracking_free;
+    options.allocator.context = &t;
+
+    oa_arena *arena = NULL;
+    assert(oa_arena_create(256, &options, &arena) == OA_OK);
+    assert(t.alloc_calls == 2);
+
+    tracking_arm(&t, 0);
+
+    oa_arena_checkpoint cp;
+    void *ptr = NULL;
+    void *ptr2 = NULL;
+    assert(oa_arena_alloc(arena, 16, 16, &ptr) == OA_OK);
+    assert(oa_arena_alloc(arena, 8, 32, &ptr2) == OA_OK);
+    assert(oa_arena_checkpoint_save(arena, &cp) == OA_OK);
+    assert(oa_arena_rollback(arena, cp) == OA_OK);
+    assert(oa_arena_rollback(arena, cp) == OA_OK);
+    assert(oa_arena_reset(arena) == OA_OK);
+    assert(oa_arena_capacity(arena) == 256);
+    assert(oa_arena_bytes_used(arena) == 0);
+    assert(oa_arena_bytes_remaining(arena) == 256);
     assert(t.alloc_calls == 2);
     assert(t.free_calls == 0);
 
@@ -606,6 +839,142 @@ static void test_pool_null_arguments(void)
     oa_pool_destroy(real);
 }
 
+static void test_pool_create_arithmetic_overflow(void)
+{
+    tracking_allocator t;
+    tracking_init(&t);
+    oa_options options;
+    options.allocator.alloc = tracking_alloc;
+    options.allocator.free = tracking_free;
+    options.allocator.context = &t;
+
+    void *sentinel = (void *)&sentinel;
+    (void)sentinel;
+    oa_pool *pool = MARKER_POOL;
+
+    static const struct {
+        size_t block_size;
+        size_t block_count;
+        size_t alignment;
+    } cases[] = {
+        { SIZE_MAX, 2, 1 },
+        { SIZE_MAX, 1, 256 },
+        { SIZE_MAX - 100, 2, 256 },
+        { 1, SIZE_MAX, 1 },
+        { 1, SIZE_MAX - 1, 1 },
+        { 8, SIZE_MAX / 8 + 1, 1 },
+        { 512, SIZE_MAX / 512 + 1, 256 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        pool = MARKER_POOL;
+        assert(oa_pool_create(cases[i].block_size, cases[i].block_count,
+                              cases[i].alignment, &options,
+                              &pool) == OA_OUT_OF_MEMORY);
+        assert(pool == MARKER_POOL);
+        /* The overflow check happens before any allocation. */
+        assert(t.alloc_calls == 0);
+        assert(t.free_calls == 0);
+        assert(t.live_blocks == 0);
+        tracking_check_clean(&t);
+    }
+}
+
+static void test_pool_create_allocation_failure_sweep(void)
+{
+    for (size_t fail_at = 0; fail_at < 16; fail_at++) {
+        tracking_allocator t;
+        tracking_init(&t);
+        tracking_arm(&t, fail_at);
+
+        oa_options options;
+        options.allocator.alloc = tracking_alloc;
+        options.allocator.free = tracking_free;
+        options.allocator.context = &t;
+
+        oa_pool *pool = MARKER_POOL;
+        oa_status status = oa_pool_create(13, 4, 256, &options, &pool);
+        if (status == OA_OK) {
+            assert(fail_at == 4);
+            assert(pool != MARKER_POOL);
+            assert(t.alloc_calls == 4);
+            assert(t.free_calls == 0);
+            assert(t.live_blocks == 4);
+            oa_pool_destroy(pool);
+            assert(t.free_calls == 4);
+            assert(t.live_blocks == 0);
+            tracking_check_clean(&t);
+            break;
+        }
+
+        assert(status == OA_OUT_OF_MEMORY);
+        assert(pool == MARKER_POOL);
+        assert(t.alloc_calls == fail_at + 1);
+        assert(t.free_calls == fail_at);
+        assert(t.live_blocks == 0);
+        tracking_check_clean(&t);
+    }
+}
+
+static void test_pool_null_allocator_everywhere(void)
+{
+    always_null_calls = 0;
+    always_null_free_calls = 0;
+    always_null_nonnull_free_seen = 0;
+
+    oa_options options;
+    options.allocator.alloc = always_null_alloc;
+    options.allocator.free = always_null_free;
+    options.allocator.context = NULL;
+
+    oa_pool *pool = MARKER_POOL;
+    assert(oa_pool_create(16, 4, 8, &options, &pool) == OA_OUT_OF_MEMORY);
+    assert(pool == MARKER_POOL);
+    assert(always_null_calls == 1);
+    assert(always_null_free_calls == 0);
+    assert(always_null_nonnull_free_seen == 0);
+}
+
+static void test_pool_operations_never_allocate(void)
+{
+    tracking_allocator t;
+    tracking_init(&t);
+
+    oa_options options;
+    options.allocator.alloc = tracking_alloc;
+    options.allocator.free = tracking_free;
+    options.allocator.context = &t;
+
+    oa_pool *pool = NULL;
+    assert(oa_pool_create(24, 4, 16, &options, &pool) == OA_OK);
+    assert(t.alloc_calls == 4);
+
+    tracking_arm(&t, 0);
+
+    void *blocks[4];
+    for (size_t i = 0; i < 4; i++) {
+        assert(oa_pool_alloc(pool, &blocks[i]) == OA_OK);
+    }
+    void *extra = MARKER_VOID;
+    assert(oa_pool_alloc(pool, &extra) == OA_EXHAUSTED);
+    assert(extra == MARKER_VOID);
+    assert(oa_pool_free(pool, blocks[3]) == OA_OK);
+    assert(oa_pool_free(pool, blocks[3]) == OA_INVALID_FREE);
+    assert(oa_pool_free(pool, NULL) == OA_INVALID_FREE);
+    assert(oa_pool_free(NULL, blocks[0]) == OA_INVALID_ARGUMENT);
+    assert(oa_pool_reset(pool) == OA_OK);
+    assert(oa_pool_block_size(pool) == 24);
+    assert(oa_pool_capacity(pool) == 4);
+    assert(oa_pool_in_use(pool) == 0);
+    assert(oa_pool_available(pool) == 4);
+    assert(t.alloc_calls == 4);
+    assert(t.free_calls == 0);
+
+    oa_pool_destroy(pool);
+    assert(t.free_calls == 4);
+    assert(t.live_blocks == 0);
+    tracking_check_clean(&t);
+}
+
 static void test_pool_alignment_and_stride(void)
 {
     static const struct {
@@ -904,6 +1273,15 @@ int main(void)
     test_pool_options_copied();
     test_pool_free_reuse_and_invalid_frees();
     test_pool_reset_does_not_zero();
+    test_arena_create_allocation_failure_sweep();
+    test_arena_fixed_allocation_failure_sweep();
+    test_arena_null_allocator_everywhere();
+    test_arena_fallback_default_callbacks();
+    test_arena_operations_never_allocate();
+    test_pool_create_arithmetic_overflow();
+    test_pool_create_allocation_failure_sweep();
+    test_pool_null_allocator_everywhere();
+    test_pool_operations_never_allocate();
     puts("all openarena tests passed");
     return 0;
 }
