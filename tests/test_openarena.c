@@ -39,6 +39,18 @@ enum {
     TRACKED_MAX = 64
 };
 
+static uint32_t current_seed;
+
+#define REQUIRE(condition)                                                     \
+    do {                                                                       \
+        if (!(condition)) {                                                    \
+            fprintf(stderr,                                                    \
+                    "model test failed (seed 0x%08" PRIx32 "): %s at %s:%d\n", \
+                    current_seed, #condition, __FILE__, __LINE__);             \
+            abort();                                                           \
+        }                                                                      \
+    } while (0)
+
 static const size_t valid_alignments[] = { 1, 2, 4, 8, 16, 32, 64, 128, 256 };
 enum {
     VALID_ALIGNMENT_COUNT =
@@ -178,6 +190,16 @@ static void always_null_free(void *context, void *ptr)
         return;
     }
     always_null_nonnull_free_seen = 1;
+}
+
+static size_t next_random(uint32_t *state)
+{
+    uint32_t x = *state;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *state = x;
+    return x;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1255,12 +1277,480 @@ static void test_pool_options_copied(void)
     tracking_check_clean(&t);
 }
 
-int main(void)
+/* ------------------------------------------------------------------ */
+/* Randomized reference model                                          */
+/* ------------------------------------------------------------------ */
+
+typedef struct {
+    size_t start;
+    size_t end;
+} model_span;
+
+typedef struct {
+    oa_arena *arena;
+    unsigned char *base;
+    size_t capacity;
+    size_t offset;
+    int is_fixed;
+    model_span live[MODEL_MAX_LIVE];
+    size_t live_count;
+    oa_arena_checkpoint checkpoints[MODEL_CHECKPOINT_COUNT];
+    size_t checkpoint_count;
+    oa_pool *pool;
+    void *pool_live[POOL_MODEL_MAX];
+    size_t pool_live_count;
+    void *last_freed;
+    oa_arena *foreign_arena;
+    unsigned char *foreign_buffer;
+    void *foreign;
+    size_t pool_alignment;
+    uint32_t rng;
+} model_state;
+
+static int alignment_supported(size_t alignment)
+{
+    return alignment != 0 && alignment <= 256 &&
+           (alignment & (alignment - 1)) == 0;
+}
+
+static void model_check_arena(const model_state *m)
+{
+    REQUIRE(m->arena != NULL);
+    REQUIRE(oa_arena_capacity(m->arena) == m->capacity);
+    REQUIRE(oa_arena_bytes_used(m->arena) == m->offset);
+    REQUIRE(oa_arena_bytes_remaining(m->arena) == m->capacity - m->offset);
+}
+
+static void model_check_pool(const model_state *m)
+{
+    if (m->pool == NULL) {
+        REQUIRE(oa_pool_block_size(NULL) == 0);
+        REQUIRE(oa_pool_capacity(NULL) == 0);
+        REQUIRE(oa_pool_in_use(NULL) == 0);
+        REQUIRE(oa_pool_available(NULL) == 0);
+        return;
+    }
+    REQUIRE(oa_pool_in_use(m->pool) == m->pool_live_count);
+    REQUIRE(oa_pool_available(m->pool) ==
+            oa_pool_capacity(m->pool) - m->pool_live_count);
+}
+
+static void model_arena_create_fixed(model_state *m, unsigned char *buffer,
+                                     size_t capacity)
+{
+    m->base = buffer;
+    m->capacity = capacity;
+    m->offset = 0;
+    m->is_fixed = 1;
+    m->live_count = 0;
+    m->checkpoint_count = 0;
+    REQUIRE(oa_arena_create_fixed(buffer, capacity, NULL, &m->arena) == OA_OK);
+    model_check_arena(m);
+}
+
+static void model_arena_create_owned(model_state *m, size_t capacity)
+{
+    m->base = NULL;
+    m->capacity = capacity;
+    m->offset = 0;
+    m->is_fixed = 0;
+    m->live_count = 0;
+    m->checkpoint_count = 0;
+    REQUIRE(oa_arena_create(capacity, NULL, &m->arena) == OA_OK);
+    model_check_arena(m);
+}
+
+static void model_arena_destroy(model_state *m)
+{
+    oa_arena_destroy(m->arena);
+    m->arena = NULL;
+    m->base = NULL;
+    m->live_count = 0;
+    m->checkpoint_count = 0;
+}
+
+static void model_arena_alloc(model_state *m, size_t size, size_t alignment)
+{
+    unsigned char sentinel = 0;
+    void *out = &sentinel;
+
+    if (m->arena == NULL) {
+        REQUIRE(oa_arena_alloc(NULL, size, alignment, &out) ==
+                OA_INVALID_ARGUMENT);
+        REQUIRE(out == &sentinel);
+        return;
+    }
+
+    oa_status expected;
+    size_t padding = 0;
+    if (size == 0) {
+        expected = OA_INVALID_ARGUMENT;
+    } else if (!alignment_supported(alignment)) {
+        expected = OA_ALIGNMENT_INVALID;
+    } else {
+        if (m->is_fixed) {
+            padding = expected_padding(m->base, m->offset, alignment);
+        } else {
+            /* Owned buffers are aligned to 256, so offset math applies. */
+            padding =
+                (alignment - (m->offset & (alignment - 1))) & (alignment - 1);
+        }
+        size_t remaining = m->capacity - m->offset;
+        if (padding > remaining || size > remaining - padding) {
+            expected = OA_EXHAUSTED;
+        } else {
+            expected = OA_OK;
+        }
+    }
+
+    oa_status status = oa_arena_alloc(m->arena, size, alignment, &out);
+    REQUIRE(status == expected);
+
+    if (status == OA_OK) {
+        REQUIRE(out != &sentinel);
+        REQUIRE(out != NULL);
+        REQUIRE(((uintptr_t)out % alignment) == 0);
+        if (m->is_fixed) {
+            REQUIRE(out == (void *)(m->base + m->offset + padding));
+        } else {
+            if (m->base == NULL) {
+                m->base = (unsigned char *)out - (m->offset + padding);
+            }
+            REQUIRE(out == (void *)(m->base + m->offset + padding));
+        }
+
+        size_t start = m->offset + padding;
+        size_t end = start + size;
+        for (size_t i = 0; i < m->live_count; i++) {
+            REQUIRE(end <= m->live[i].start || start >= m->live[i].end);
+        }
+        REQUIRE(m->live_count < MODEL_MAX_LIVE);
+        m->live[m->live_count].start = start;
+        m->live[m->live_count].end = end;
+        m->live_count++;
+        m->offset = end;
+    } else {
+        REQUIRE(out == &sentinel);
+    }
+
+    model_check_arena(m);
+}
+
+static void model_arena_checkpoint_save(model_state *m)
+{
+    size_t slot;
+    oa_arena_checkpoint cp;
+    if (m->arena == NULL) {
+        REQUIRE(oa_arena_checkpoint_save(NULL, &cp) == OA_INVALID_ARGUMENT);
+        return;
+    }
+    REQUIRE(oa_arena_checkpoint_save(m->arena, &cp) == OA_OK);
+    REQUIRE(cp.offset == m->offset);
+    REQUIRE(cp.owner == m->arena);
+
+    if (m->checkpoint_count < MODEL_CHECKPOINT_COUNT) {
+        slot = m->checkpoint_count++;
+    } else {
+        slot = next_random(&m->rng) % MODEL_CHECKPOINT_COUNT;
+    }
+    m->checkpoints[slot] = cp;
+}
+
+static void model_arena_rollback(model_state *m, oa_arena_checkpoint cp)
+{
+    if (m->arena == NULL) {
+        REQUIRE(oa_arena_rollback(NULL, cp) == OA_INVALID_ARGUMENT);
+        return;
+    }
+    oa_status expected = (cp.owner == m->arena && cp.offset <= m->offset)
+                             ? OA_OK
+                             : OA_INVALID_ARGUMENT;
+    oa_status status = oa_arena_rollback(m->arena, cp);
+    REQUIRE(status == expected);
+
+    if (status == OA_OK) {
+        m->offset = cp.offset;
+        size_t kept = 0;
+        for (size_t i = 0; i < m->live_count; i++) {
+            if (m->live[i].end <= m->offset) {
+                m->live[kept++] = m->live[i];
+            }
+        }
+        m->live_count = kept;
+    }
+    model_check_arena(m);
+}
+
+static void model_arena_reset(model_state *m)
+{
+    if (m->arena == NULL) {
+        REQUIRE(oa_arena_reset(NULL) == OA_INVALID_ARGUMENT);
+        return;
+    }
+    REQUIRE(oa_arena_reset(m->arena) == OA_OK);
+    m->offset = 0;
+    m->live_count = 0;
+    model_check_arena(m);
+}
+
+static void model_pool_create(model_state *m)
+{
+    if (m->pool != NULL) {
+        oa_pool_destroy(m->pool);
+        m->pool = NULL;
+        m->pool_live_count = 0;
+    }
+
+    size_t block_size = (size_t)(next_random(&m->rng) % 32) + 1;
+    size_t block_count = (size_t)(next_random(&m->rng) % 12) + 1;
+    size_t alignment =
+        valid_alignments[next_random(&m->rng) % VALID_ALIGNMENT_COUNT];
+
+    REQUIRE(oa_pool_create(block_size, block_count, alignment, NULL,
+                           &m->pool) == OA_OK);
+    m->pool_alignment = alignment;
+    REQUIRE(oa_pool_block_size(m->pool) == block_size);
+    REQUIRE(oa_pool_capacity(m->pool) == block_count);
+    REQUIRE(oa_pool_in_use(m->pool) == 0);
+    REQUIRE(oa_pool_available(m->pool) == block_count);
+    m->pool_live_count = 0;
+    m->last_freed = NULL;
+}
+
+static void model_pool_destroy(model_state *m)
+{
+    oa_pool_destroy(m->pool);
+    m->pool = NULL;
+    m->pool_live_count = 0;
+    m->last_freed = NULL;
+    model_check_pool(m);
+}
+
+static void model_pool_alloc(model_state *m)
+{
+    size_t block_size = oa_pool_block_size(m->pool);
+    size_t alignment = m->pool_alignment;
+    void **live = m->pool_live;
+    unsigned char sentinel = 0;
+    void *out = &sentinel;
+
+    oa_status expected = (m->pool_live_count == oa_pool_capacity(m->pool))
+                             ? OA_EXHAUSTED
+                             : OA_OK;
+    oa_status status = oa_pool_alloc(m->pool, &out);
+    REQUIRE(status == expected);
+
+    if (status == OA_OK) {
+        REQUIRE(out != &sentinel);
+        REQUIRE(out != NULL);
+        REQUIRE(((uintptr_t)out % alignment) == 0);
+        uintptr_t start = (uintptr_t)out;
+        for (size_t i = 0; i < m->pool_live_count; i++) {
+            uintptr_t other = (uintptr_t)live[i];
+            REQUIRE(start + block_size <= other || other + block_size <= start);
+        }
+        REQUIRE(m->pool_live_count < POOL_MODEL_MAX);
+        live[m->pool_live_count++] = out;
+        if (m->last_freed == out) {
+            m->last_freed = NULL;
+        }
+    } else {
+        REQUIRE(out == &sentinel);
+    }
+    model_check_pool(m);
+}
+
+static void model_pool_free(model_state *m, void *ptr)
+{
+    size_t index = SIZE_MAX;
+    for (size_t i = 0; i < m->pool_live_count; i++) {
+        if (m->pool_live[i] == ptr) {
+            index = i;
+            break;
+        }
+    }
+
+    oa_status expected = (index == SIZE_MAX) ? OA_INVALID_FREE : OA_OK;
+    oa_status status = oa_pool_free(m->pool, ptr);
+    REQUIRE(status == expected);
+
+    if (status == OA_OK) {
+        m->last_freed = ptr;
+        m->pool_live[index] = m->pool_live[m->pool_live_count - 1];
+        m->pool_live_count--;
+    }
+    model_check_pool(m);
+}
+
+static void model_pool_reset(model_state *m)
+{
+    if (m->pool_live_count > 0) {
+        m->last_freed = m->pool_live[0];
+    }
+    REQUIRE(oa_pool_reset(m->pool) == OA_OK);
+    m->pool_live_count = 0;
+    model_check_pool(m);
+}
+
+static void model_step(model_state *m, uint32_t operation)
+{
+    if (operation < 20) {
+        size_t size;
+        uint32_t size_roll = next_random(&m->rng) % 100;
+        if (size_roll == 0) {
+            size = 0;
+        } else if (size_roll < 4) {
+            size = SIZE_MAX;
+        } else {
+            size = (size_t)(next_random(&m->rng) % 64) + 1;
+        }
+
+        size_t alignment;
+        uint32_t align_roll = next_random(&m->rng) % 20;
+        if (align_roll == 0) {
+            alignment = invalid_alignments[next_random(&m->rng) %
+                                           INVALID_ALIGNMENT_COUNT];
+        } else {
+            alignment =
+                valid_alignments[next_random(&m->rng) % VALID_ALIGNMENT_COUNT];
+        }
+        model_arena_alloc(m, size, alignment);
+    } else if (operation < 24) {
+        model_arena_checkpoint_save(m);
+    } else if (operation < 30) {
+        oa_arena_checkpoint cp;
+        uint32_t roll = next_random(&m->rng);
+        if (roll % 4 == 0) {
+            oa_arena_checkpoint foreign;
+            REQUIRE(oa_arena_checkpoint_save(m->foreign_arena, &foreign) ==
+                    OA_OK);
+            model_arena_rollback(m, foreign);
+        } else if (m->checkpoint_count > 0) {
+            cp = m->checkpoints[next_random(&m->rng) % m->checkpoint_count];
+            model_arena_rollback(m, cp);
+        } else {
+            oa_arena_checkpoint null_cp = { 0, NULL };
+            model_arena_rollback(m, null_cp);
+        }
+    } else if (operation < 33) {
+        model_arena_reset(m);
+    } else if (operation < 35) {
+        model_arena_destroy(m);
+    } else if (operation < 38) {
+        if (m->arena == NULL) {
+            if (next_random(&m->rng) % 2 == 0) {
+                model_arena_create_owned(
+                    m, (size_t)(next_random(&m->rng) % 240) + 16);
+            } else {
+                unsigned char *buffer = m->foreign_buffer;
+                size_t skew = (size_t)(next_random(&m->rng) % 16);
+                size_t capacity = (size_t)(next_random(&m->rng) % 240) + 16;
+                model_arena_create_fixed(m, buffer + skew, capacity);
+            }
+        }
+    } else if (operation < 55) {
+        if (m->pool == NULL) {
+            model_pool_create(m);
+        } else {
+            model_pool_alloc(m);
+        }
+    } else if (operation < 75) {
+        if (m->pool != NULL) {
+            void *ptr;
+            uint32_t roll = next_random(&m->rng);
+            if (m->pool_live_count > 0 && roll % 5 != 0) {
+                ptr = m->pool_live[next_random(&m->rng) % m->pool_live_count];
+            } else if (roll % 5 == 1) {
+                ptr = m->last_freed;
+            } else if (roll % 5 == 2 && m->pool_live_count > 0) {
+                ptr = (void *)((unsigned char *)m->pool_live[0] + 1);
+            } else if (roll % 5 == 3) {
+                ptr = m->foreign;
+            } else {
+                ptr = NULL;
+            }
+            model_pool_free(m, ptr);
+        }
+    } else if (operation < 78) {
+        if (m->pool != NULL) {
+            model_pool_reset(m);
+        }
+    } else if (operation < 80) {
+        if (m->pool != NULL) {
+            model_pool_destroy(m);
+        }
+    } else if (operation < 83) {
+        if (m->pool == NULL) {
+            model_pool_create(m);
+        }
+    } else if (operation < 85) {
+        if (m->arena != NULL) {
+            model_check_arena(m);
+        }
+        model_check_pool(m);
+    } else {
+        model_arena_alloc(
+            m, (size_t)(next_random(&m->rng) % 32) + 1,
+            valid_alignments[next_random(&m->rng) % VALID_ALIGNMENT_COUNT]);
+    }
+}
+
+unsigned char foreign_buffer_storage[256 + 16];
+int foreign_int;
+
+static void run_model(uint32_t seed)
+{
+    current_seed = seed;
+    model_state m;
+    memset(&m, 0, sizeof(m));
+    m.rng = seed;
+    m.foreign_buffer = foreign_buffer_storage;
+    m.foreign = &foreign_int;
+
+    REQUIRE(oa_arena_create_fixed(m.foreign_buffer, 64, NULL,
+                                  &m.foreign_arena) == OA_OK);
+    model_arena_create_fixed(&m, m.foreign_buffer + 16, 240);
+    model_pool_create(&m);
+
+    for (size_t step = 0; step < MODEL_STEPS; step++) {
+        uint32_t operation = (uint32_t)(next_random(&m.rng) % 100);
+        model_step(&m, operation);
+        REQUIRE(m.arena == NULL || oa_arena_capacity(m.arena) == m.capacity);
+        REQUIRE(m.pool == NULL || oa_pool_in_use(m.pool) == m.pool_live_count);
+    }
+
+    if (m.arena != NULL) {
+        model_arena_destroy(&m);
+    }
+    if (m.pool != NULL) {
+        model_pool_destroy(&m);
+    }
+    oa_arena_destroy(m.foreign_arena);
+}
+
+static int parse_seed(const char *text, uint32_t *out_seed)
+{
+    char *end = NULL;
+    unsigned long long value = strtoull(text, &end, 0);
+    if (text[0] == '\0' || end == NULL || *end != '\0' || value == 0 ||
+        value > UINT32_MAX) {
+        return -1;
+    }
+    *out_seed = (uint32_t)value;
+    return 0;
+}
+
+int main(int argc, char **argv)
 {
     test_status_strings();
     test_arena_null_arguments();
     test_arena_create_and_getters();
     test_arena_options_copied();
+    test_arena_create_allocation_failure_sweep();
+    test_arena_fixed_allocation_failure_sweep();
+    test_arena_null_allocator_everywhere();
+    test_arena_fallback_default_callbacks();
+    test_arena_operations_never_allocate();
     test_arena_alignment_owned();
     test_arena_alignment_fixed();
     test_arena_exact_fit_one_byte_short_padding_exhaustion();
@@ -1268,20 +1758,38 @@ int main(void)
     test_arena_size_max_boundaries();
     test_arena_checkpoints();
     test_pool_null_arguments();
-    test_pool_alignment_and_stride();
-    test_pool_every_alignment_returns_aligned_blocks();
-    test_pool_options_copied();
-    test_pool_free_reuse_and_invalid_frees();
-    test_pool_reset_does_not_zero();
-    test_arena_create_allocation_failure_sweep();
-    test_arena_fixed_allocation_failure_sweep();
-    test_arena_null_allocator_everywhere();
-    test_arena_fallback_default_callbacks();
-    test_arena_operations_never_allocate();
     test_pool_create_arithmetic_overflow();
     test_pool_create_allocation_failure_sweep();
     test_pool_null_allocator_everywhere();
     test_pool_operations_never_allocate();
+    test_pool_alignment_and_stride();
+    test_pool_every_alignment_returns_aligned_blocks();
+    test_pool_free_reuse_and_invalid_frees();
+    test_pool_reset_does_not_zero();
+    test_pool_options_copied();
+
+    if (argc > 2) {
+        fprintf(stderr, "usage: %s [seed]\n", argv[0]);
+        return 1;
+    }
+
+    if (argc == 2) {
+        uint32_t seed = 0;
+        if (parse_seed(argv[1], &seed) != 0) {
+            fprintf(stderr, "invalid seed: %s\n", argv[1]);
+            return 1;
+        }
+        run_model(seed);
+    } else {
+        static const uint32_t seeds[] = { UINT32_C(0x6d2b79f5),
+                                          UINT32_C(0x1b873593),
+                                          UINT32_C(0x85ebca6b),
+                                          UINT32_C(0x9e3779b9) };
+        for (size_t i = 0; i < RANDOM_SEED_COUNT; i++) {
+            run_model(seeds[i]);
+        }
+    }
+
     puts("all openarena tests passed");
     return 0;
 }
