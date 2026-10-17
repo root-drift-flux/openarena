@@ -1,0 +1,11 @@
+tags
+/test_openarena
+/stress_openarena
+/fuzz_openarena
+/bench_openarena
+/libopenarena.a
+*.o
+/build/
+/cmake-build-*/
+/.fuzz-corpus/
+CMakeUserPresets.json
