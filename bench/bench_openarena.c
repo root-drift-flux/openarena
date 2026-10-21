@@ -151,16 +151,17 @@ static bench_result bench_malloc(const scenario *s)
 
 static bench_result run_scenario(const scenario *s)
 {
-    switch (s->kind) {
-    case KIND_ARENA:
-        return bench_arena(s);
-    case KIND_POOL:
-        return bench_pool(s);
-    case KIND_MALLOC:
-        return bench_malloc(s);
+    if (s->kind != KIND_ARENA && s->kind != KIND_POOL &&
+        s->kind != KIND_MALLOC) {
+        fail("unknown scenario kind");
     }
-    fail("unknown scenario kind");
-    return (bench_result){ 0.0, 0, 0 };
+    if (s->kind == KIND_ARENA) {
+        return bench_arena(s);
+    }
+    if (s->kind == KIND_POOL) {
+        return bench_pool(s);
+    }
+    return bench_malloc(s);
 }
 
 static int compare_double(const void *left, const void *right)
