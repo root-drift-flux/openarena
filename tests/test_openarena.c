@@ -192,7 +192,7 @@ static void always_null_free(void *context, void *ptr)
     always_null_nonnull_free_seen = 1;
 }
 
-static size_t next_random(uint32_t *state)
+static uint32_t next_random(uint32_t *state)
 {
     uint32_t x = *state;
     x ^= x << 13;
