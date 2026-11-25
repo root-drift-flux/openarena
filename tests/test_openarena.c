@@ -68,7 +68,7 @@ enum {
 /* Tracking allocator                                                  */
 /* ------------------------------------------------------------------ */
 
-typedef struct {
+struct tracking_allocator {
     size_t alloc_calls;
     size_t successful_allocs;
     size_t free_calls;
@@ -78,14 +78,14 @@ typedef struct {
     int fail_enabled;
     int null_free_seen;
     int invalid_free_seen;
-} tracking_allocator;
+};
 
-static void tracking_init(tracking_allocator *t)
+static void tracking_init(struct tracking_allocator *t)
 {
     memset(t, 0, sizeof(*t));
 }
 
-static void tracking_arm(tracking_allocator *t, size_t fail_after)
+static void tracking_arm(struct tracking_allocator *t, size_t fail_after)
 {
     t->fail_after = fail_after;
     t->fail_enabled = 1;
@@ -93,7 +93,7 @@ static void tracking_arm(tracking_allocator *t, size_t fail_after)
 
 static void *tracking_alloc(void *context, size_t size)
 {
-    tracking_allocator *t = context;
+    struct tracking_allocator *t = context;
 
     t->alloc_calls++;
     if (t->fail_enabled && t->successful_allocs == t->fail_after) {
@@ -114,7 +114,7 @@ static void *tracking_alloc(void *context, size_t size)
 
 static void tracking_free(void *context, void *ptr)
 {
-    tracking_allocator *t = context;
+    struct tracking_allocator *t = context;
 
     t->free_calls++;
     if (ptr == NULL) {
@@ -133,7 +133,7 @@ static void tracking_free(void *context, void *ptr)
     t->invalid_free_seen = 1;
 }
 
-static void tracking_check_clean(const tracking_allocator *t)
+static void tracking_check_clean(const struct tracking_allocator *t)
 {
     assert(t->null_free_seen == 0);
     assert(t->invalid_free_seen == 0);
@@ -276,7 +276,7 @@ static void test_arena_create_and_getters(void)
 
 static void test_arena_options_copied(void)
 {
-    tracking_allocator t;
+    struct tracking_allocator t;
     tracking_init(&t);
 
     oa_options options;
@@ -308,7 +308,7 @@ static void test_arena_options_copied(void)
 static void test_arena_create_allocation_failure_sweep(void)
 {
     for (size_t fail_at = 0; fail_at < 16; fail_at++) {
-        tracking_allocator t;
+        struct tracking_allocator t;
         tracking_init(&t);
         tracking_arm(&t, fail_at);
 
@@ -346,7 +346,7 @@ static void test_arena_fixed_allocation_failure_sweep(void)
     unsigned char buffer[64];
 
     for (size_t fail_at = 0; fail_at < 16; fail_at++) {
-        tracking_allocator t;
+        struct tracking_allocator t;
         tracking_init(&t);
         tracking_arm(&t, fail_at);
 
@@ -445,7 +445,7 @@ static void test_arena_fallback_default_callbacks(void)
 
 static void test_arena_operations_never_allocate(void)
 {
-    tracking_allocator t;
+    struct tracking_allocator t;
     tracking_init(&t);
 
     oa_options options;
@@ -677,7 +677,7 @@ static void test_arena_size_max_boundaries(void)
     (void)sentinel;
 
     /* Owned creation with unusable capacities never reaches the allocator. */
-    tracking_allocator t;
+    struct tracking_allocator t;
     tracking_init(&t);
     oa_options options;
     options.allocator.alloc = tracking_alloc;
@@ -863,7 +863,7 @@ static void test_pool_null_arguments(void)
 
 static void test_pool_create_arithmetic_overflow(void)
 {
-    tracking_allocator t;
+    struct tracking_allocator t;
     tracking_init(&t);
     oa_options options;
     options.allocator.alloc = tracking_alloc;
@@ -904,7 +904,7 @@ static void test_pool_create_arithmetic_overflow(void)
 static void test_pool_create_allocation_failure_sweep(void)
 {
     for (size_t fail_at = 0; fail_at < 16; fail_at++) {
-        tracking_allocator t;
+        struct tracking_allocator t;
         tracking_init(&t);
         tracking_arm(&t, fail_at);
 
@@ -958,7 +958,7 @@ static void test_pool_null_allocator_everywhere(void)
 
 static void test_pool_operations_never_allocate(void)
 {
-    tracking_allocator t;
+    struct tracking_allocator t;
     tracking_init(&t);
 
     oa_options options;
@@ -1247,7 +1247,7 @@ static void test_pool_reset_does_not_zero(void)
 
 static void test_pool_options_copied(void)
 {
-    tracking_allocator t;
+    struct tracking_allocator t;
     tracking_init(&t);
 
     oa_options options;
@@ -1281,18 +1281,18 @@ static void test_pool_options_copied(void)
 /* Randomized reference model                                          */
 /* ------------------------------------------------------------------ */
 
-typedef struct {
+struct model_span {
     size_t start;
     size_t end;
-} model_span;
+};
 
-typedef struct {
+struct model_state {
     oa_arena *arena;
     unsigned char *base;
     size_t capacity;
     size_t offset;
     int is_fixed;
-    model_span live[MODEL_MAX_LIVE];
+    struct model_span live[MODEL_MAX_LIVE];
     size_t live_count;
     oa_arena_checkpoint checkpoints[MODEL_CHECKPOINT_COUNT];
     size_t checkpoint_count;
@@ -1305,7 +1305,7 @@ typedef struct {
     void *foreign;
     size_t pool_alignment;
     uint32_t rng;
-} model_state;
+};
 
 static int alignment_supported(size_t alignment)
 {
@@ -1313,7 +1313,7 @@ static int alignment_supported(size_t alignment)
            (alignment & (alignment - 1)) == 0;
 }
 
-static void model_check_arena(const model_state *m)
+static void model_check_arena(const struct model_state *m)
 {
     REQUIRE(m->arena != NULL);
     REQUIRE(oa_arena_capacity(m->arena) == m->capacity);
@@ -1321,7 +1321,7 @@ static void model_check_arena(const model_state *m)
     REQUIRE(oa_arena_bytes_remaining(m->arena) == m->capacity - m->offset);
 }
 
-static void model_check_pool(const model_state *m)
+static void model_check_pool(const struct model_state *m)
 {
     if (m->pool == NULL) {
         REQUIRE(oa_pool_block_size(NULL) == 0);
@@ -1335,8 +1335,8 @@ static void model_check_pool(const model_state *m)
             oa_pool_capacity(m->pool) - m->pool_live_count);
 }
 
-static void model_arena_create_fixed(model_state *m, unsigned char *buffer,
-                                     size_t capacity)
+static void model_arena_create_fixed(struct model_state *m,
+                                     unsigned char *buffer, size_t capacity)
 {
     m->base = buffer;
     m->capacity = capacity;
@@ -1348,7 +1348,7 @@ static void model_arena_create_fixed(model_state *m, unsigned char *buffer,
     model_check_arena(m);
 }
 
-static void model_arena_create_owned(model_state *m, size_t capacity)
+static void model_arena_create_owned(struct model_state *m, size_t capacity)
 {
     m->base = NULL;
     m->capacity = capacity;
@@ -1360,7 +1360,7 @@ static void model_arena_create_owned(model_state *m, size_t capacity)
     model_check_arena(m);
 }
 
-static void model_arena_destroy(model_state *m)
+static void model_arena_destroy(struct model_state *m)
 {
     oa_arena_destroy(m->arena);
     m->arena = NULL;
@@ -1369,7 +1369,8 @@ static void model_arena_destroy(model_state *m)
     m->checkpoint_count = 0;
 }
 
-static void model_arena_alloc(model_state *m, size_t size, size_t alignment)
+static void model_arena_alloc(struct model_state *m, size_t size,
+                              size_t alignment)
 {
     unsigned char sentinel = 0;
     void *out = &sentinel;
@@ -1436,7 +1437,7 @@ static void model_arena_alloc(model_state *m, size_t size, size_t alignment)
     model_check_arena(m);
 }
 
-static void model_arena_checkpoint_save(model_state *m)
+static void model_arena_checkpoint_save(struct model_state *m)
 {
     size_t slot;
     oa_arena_checkpoint cp;
@@ -1456,7 +1457,7 @@ static void model_arena_checkpoint_save(model_state *m)
     m->checkpoints[slot] = cp;
 }
 
-static void model_arena_rollback(model_state *m, oa_arena_checkpoint cp)
+static void model_arena_rollback(struct model_state *m, oa_arena_checkpoint cp)
 {
     if (m->arena == NULL) {
         REQUIRE(oa_arena_rollback(NULL, cp) == OA_INVALID_ARGUMENT);
@@ -1481,7 +1482,7 @@ static void model_arena_rollback(model_state *m, oa_arena_checkpoint cp)
     model_check_arena(m);
 }
 
-static void model_arena_reset(model_state *m)
+static void model_arena_reset(struct model_state *m)
 {
     if (m->arena == NULL) {
         REQUIRE(oa_arena_reset(NULL) == OA_INVALID_ARGUMENT);
@@ -1493,7 +1494,7 @@ static void model_arena_reset(model_state *m)
     model_check_arena(m);
 }
 
-static void model_pool_create(model_state *m)
+static void model_pool_create(struct model_state *m)
 {
     if (m->pool != NULL) {
         oa_pool_destroy(m->pool);
@@ -1517,7 +1518,7 @@ static void model_pool_create(model_state *m)
     m->last_freed = NULL;
 }
 
-static void model_pool_destroy(model_state *m)
+static void model_pool_destroy(struct model_state *m)
 {
     oa_pool_destroy(m->pool);
     m->pool = NULL;
@@ -1526,7 +1527,7 @@ static void model_pool_destroy(model_state *m)
     model_check_pool(m);
 }
 
-static void model_pool_alloc(model_state *m)
+static void model_pool_alloc(struct model_state *m)
 {
     size_t block_size = oa_pool_block_size(m->pool);
     size_t alignment = m->pool_alignment;
@@ -1560,7 +1561,7 @@ static void model_pool_alloc(model_state *m)
     model_check_pool(m);
 }
 
-static void model_pool_free(model_state *m, void *ptr)
+static void model_pool_free(struct model_state *m, void *ptr)
 {
     size_t index = SIZE_MAX;
     for (size_t i = 0; i < m->pool_live_count; i++) {
@@ -1582,7 +1583,7 @@ static void model_pool_free(model_state *m, void *ptr)
     model_check_pool(m);
 }
 
-static void model_pool_reset(model_state *m)
+static void model_pool_reset(struct model_state *m)
 {
     if (m->pool_live_count > 0) {
         m->last_freed = m->pool_live[0];
@@ -1592,7 +1593,7 @@ static void model_pool_reset(model_state *m)
     model_check_pool(m);
 }
 
-static void model_step(model_state *m, uint32_t operation)
+static void model_step(struct model_state *m, uint32_t operation)
 {
     if (operation < 20) {
         size_t size;
@@ -1701,7 +1702,7 @@ int foreign_int;
 static void run_model(uint32_t seed)
 {
     current_seed = seed;
-    model_state m;
+    struct model_state m;
     memset(&m, 0, sizeof(m));
     m.rng = seed;
     m.foreign_buffer = foreign_buffer_storage;

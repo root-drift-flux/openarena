@@ -13,23 +13,23 @@
 #define OA_BENCH_STRINGIFY_IMPL(value) #value
 #define OA_BENCH_STRINGIFY(value) OA_BENCH_STRINGIFY_IMPL(value)
 
-typedef enum { KIND_ARENA, KIND_POOL, KIND_MALLOC } scenario_kind;
+enum scenario_kind { KIND_ARENA, KIND_POOL, KIND_MALLOC };
 
-typedef struct {
+struct scenario {
     const char *name;
     size_t size;
     size_t alignment;
     unsigned count;
-    scenario_kind kind;
-} scenario;
+    struct scenario_kind kind;
+};
 
-typedef struct {
+struct bench_result {
     double seconds;
     unsigned long long operations;
     unsigned long long checksum;
-} bench_result;
+};
 
-static const scenario scenarios[] = {
+static const struct scenario scenarios[] = {
     { "arena_burst_24_align8", 24, 8, 4096, KIND_ARENA },
     { "malloc_burst_24", 24, 0, 4096, KIND_MALLOC },
     { "arena_burst_200_align64", 200, 64, 2048, KIND_ARENA },
@@ -78,7 +78,7 @@ static unsigned char touch(void *ptr, unsigned value)
     return bytes[0];
 }
 
-static bench_result bench_arena(const scenario *s)
+static struct bench_result bench_arena(const struct scenario *s)
 {
     oa_arena *arena = NULL;
     check_status(oa_arena_create(ARENA_BYTES, NULL, &arena));
@@ -97,11 +97,12 @@ static bench_result bench_arena(const scenario *s)
 
     checksum += oa_arena_bytes_used(arena);
     oa_arena_destroy(arena);
-    return (bench_result){ elapsed, (unsigned long long)CYCLES * s->count,
-                           checksum };
+    return (struct bench_result){ elapsed,
+                                  (unsigned long long)CYCLES * s->count,
+                                  checksum };
 }
 
-static bench_result bench_pool(const scenario *s)
+static struct bench_result bench_pool(const struct scenario *s)
 {
     oa_pool *pool = NULL;
     check_status(oa_pool_create(s->size, s->count, s->alignment, NULL, &pool));
@@ -123,11 +124,12 @@ static bench_result bench_pool(const scenario *s)
     checksum += oa_pool_available(pool);
     free((void *)ptrs);
     oa_pool_destroy(pool);
-    return (bench_result){ elapsed, (unsigned long long)CYCLES * s->count,
-                           checksum };
+    return (struct bench_result){ elapsed,
+                                  (unsigned long long)CYCLES * s->count,
+                                  checksum };
 }
 
-static bench_result bench_malloc(const scenario *s)
+static struct bench_result bench_malloc(const struct scenario *s)
 {
     void **ptrs = (void **)xmalloc(s->count * sizeof(*ptrs));
 
@@ -145,15 +147,16 @@ static bench_result bench_malloc(const scenario *s)
     double elapsed = now_seconds() - start;
 
     free((void *)ptrs);
-    return (bench_result){ elapsed, (unsigned long long)CYCLES * s->count,
-                           checksum };
+    return (struct bench_result){ elapsed,
+                                  (unsigned long long)CYCLES * s->count,
+                                  checksum };
 }
 
-static bench_result run_scenario(const scenario *s)
+static struct bench_result run_scenario(const struct scenario *s)
 {
     if (s->kind != KIND_ARENA && s->kind != KIND_POOL &&
         s->kind != KIND_MALLOC) {
-        fail("unknown scenario kind");
+        fail("unknown struct scenario kind");
     }
     if (s->kind == KIND_ARENA) {
         return bench_arena(s);
@@ -226,7 +229,7 @@ int main(int argc, char **argv)
         unsigned long long operations = 0;
         unsigned long long checksum = 0;
         for (int run = 0; run < runs; run++) {
-            bench_result result = run_scenario(&scenarios[b]);
+            struct bench_result result = run_scenario(&scenarios[b]);
             times[run] = result.seconds;
             operations = result.operations;
             checksum = result.checksum;

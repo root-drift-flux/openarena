@@ -70,31 +70,31 @@ static size_t padding_for(uintptr_t address, size_t alignment)
 /* Arena model                                                         */
 /* ------------------------------------------------------------------ */
 
-typedef struct {
+struct span {
     size_t start;
     size_t end;
-} span;
+};
 
-typedef struct {
+struct arena_model {
     oa_arena *arena;
     int is_fixed;
     uintptr_t base;
     size_t capacity;
     size_t offset;
-    span spans[MAX_SPANS];
+    struct span spans[MAX_SPANS];
     size_t span_count;
     oa_arena_checkpoint checkpoints[MAX_CHECKPOINTS];
     size_t checkpoint_count;
-} arena_model;
+};
 
-static void arena_check(const arena_model *am)
+static void arena_check(const struct arena_model *am)
 {
     CHECK(oa_arena_capacity(am->arena) == am->capacity);
     CHECK(oa_arena_bytes_used(am->arena) == am->offset);
     CHECK(oa_arena_bytes_remaining(am->arena) == am->capacity - am->offset);
 }
 
-static void arena_reset_op(arena_model *am)
+static void arena_reset_op(struct arena_model *am)
 {
     CHECK(oa_arena_reset(am->arena) == OA_OK);
     am->offset = 0;
@@ -102,7 +102,7 @@ static void arena_reset_op(arena_model *am)
     arena_check(am);
 }
 
-static void arena_replace(arena_model *am, uint32_t *rs)
+static void arena_replace(struct arena_model *am, uint32_t *rs)
 {
     if (am->arena != NULL) {
         oa_arena_destroy(am->arena);
@@ -127,7 +127,7 @@ static void arena_replace(arena_model *am, uint32_t *rs)
     arena_check(am);
 }
 
-static void arena_alloc_op(arena_model *am, uint32_t *rs)
+static void arena_alloc_op(struct arena_model *am, uint32_t *rs)
 {
     if (am->span_count >= MAX_SPANS) {
         arena_reset_op(am);
@@ -194,7 +194,7 @@ static void arena_alloc_op(arena_model *am, uint32_t *rs)
     arena_check(am);
 }
 
-static void arena_checkpoint_op(arena_model *am, uint32_t *rs)
+static void arena_checkpoint_op(struct arena_model *am, uint32_t *rs)
 {
     oa_arena_checkpoint cp;
     CHECK(oa_arena_checkpoint_save(am->arena, &cp) == OA_OK);
@@ -208,7 +208,8 @@ static void arena_checkpoint_op(arena_model *am, uint32_t *rs)
     }
 }
 
-static void arena_rollback_op(arena_model *am, oa_arena *foreign, uint32_t *rs)
+static void arena_rollback_op(struct arena_model *am, oa_arena *foreign,
+                              uint32_t *rs)
 {
     oa_arena_checkpoint cp;
     uint32_t roll = rng_below(rs, 5);
@@ -246,7 +247,7 @@ static void arena_rollback_op(arena_model *am, oa_arena *foreign, uint32_t *rs)
 /* Pool model                                                          */
 /* ------------------------------------------------------------------ */
 
-typedef struct {
+struct pool_model {
     oa_pool *pool;
     size_t block_size;
     size_t block_count;
@@ -256,9 +257,9 @@ typedef struct {
     size_t live_count;
     void *recent[RECENT_FREES];
     size_t recent_total;
-} pool_model;
+};
 
-static void pool_check(const pool_model *pm)
+static void pool_check(const struct pool_model *pm)
 {
     CHECK(oa_pool_block_size(pm->pool) == pm->block_size);
     CHECK(oa_pool_capacity(pm->pool) == pm->block_count);
@@ -266,7 +267,7 @@ static void pool_check(const pool_model *pm)
     CHECK(oa_pool_available(pm->pool) == pm->block_count - pm->live_count);
 }
 
-static void pool_recreate(pool_model *pm, uint32_t *rs)
+static void pool_recreate(struct pool_model *pm, uint32_t *rs)
 {
     if (pm->pool != NULL) {
         oa_pool_destroy(pm->pool);
@@ -283,7 +284,7 @@ static void pool_recreate(pool_model *pm, uint32_t *rs)
     pool_check(pm);
 }
 
-static void pool_alloc_op(pool_model *pm)
+static void pool_alloc_op(struct pool_model *pm)
 {
     oa_status expected =
         (pm->live_count == pm->block_count) ? OA_EXHAUSTED : OA_OK;
@@ -312,7 +313,7 @@ static void pool_alloc_op(pool_model *pm)
     pool_check(pm);
 }
 
-static size_t pool_find(const pool_model *pm, const void *ptr)
+static size_t pool_find(const struct pool_model *pm, const void *ptr)
 {
     for (size_t i = 0; i < pm->live_count; i++) {
         if (pm->live[i] == ptr) {
@@ -322,7 +323,7 @@ static size_t pool_find(const pool_model *pm, const void *ptr)
     return SIZE_MAX;
 }
 
-static void pool_free_op(pool_model *pm, void *foreign_ptr, uint32_t *rs)
+static void pool_free_op(struct pool_model *pm, void *foreign_ptr, uint32_t *rs)
 {
     void *ptr;
     uint32_t roll = rng_below(rs, 10);
@@ -357,7 +358,7 @@ static void pool_free_op(pool_model *pm, void *foreign_ptr, uint32_t *rs)
     pool_check(pm);
 }
 
-static void pool_reset_op(pool_model *pm)
+static void pool_reset_op(struct pool_model *pm)
 {
     CHECK(oa_pool_reset(pm->pool) == OA_OK);
     pm->live_count = 0;
@@ -422,11 +423,11 @@ int main(int argc, char **argv)
     oa_arena *foreign_arena = NULL;
     CHECK(oa_arena_create(64, NULL, &foreign_arena) == OA_OK);
 
-    arena_model am;
+    struct arena_model am;
     memset(&am, 0, sizeof(am));
     arena_replace(&am, &rs);
 
-    pool_model pm;
+    struct pool_model pm;
     memset(&pm, 0, sizeof(pm));
     pool_recreate(&pm, &rs);
 

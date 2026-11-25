@@ -42,13 +42,13 @@ static _Alignas(256) unsigned char fuzz_storage[FUZZ_FIXED_BYTES + 16];
 static unsigned char fuzz_marker[16];
 static int stack_probe;
 
-typedef struct {
+struct cursor {
     const uint8_t *data;
     size_t size;
     size_t pos;
-} cursor;
+};
 
-static unsigned take(cursor *c)
+static unsigned take(struct cursor *c)
 {
     if (c->pos >= c->size) {
         return 0;
@@ -68,24 +68,24 @@ static size_t padding_for(uintptr_t address, size_t alignment)
     return (size_t)((a - (address & (a - 1))) & (a - 1));
 }
 
-typedef struct {
+struct span {
     size_t start;
     size_t end;
-} span;
+};
 
-typedef struct {
+struct arena_state {
     oa_arena *arena;
     int is_fixed;
     uintptr_t base;
     size_t capacity;
     size_t offset;
-    span spans[FUZZ_MAX_SPANS];
+    struct span spans[FUZZ_MAX_SPANS];
     size_t span_count;
     oa_arena_checkpoint cps[FUZZ_MAX_CHECKPOINTS];
     size_t cp_count;
-} arena_state;
+};
 
-typedef struct {
+struct pool_state {
     oa_pool *pool;
     size_t block_size;
     size_t block_count;
@@ -95,25 +95,25 @@ typedef struct {
     size_t live_count;
     void *recent[FUZZ_RECENT];
     size_t recent_total;
-} pool_state;
+};
 
-typedef struct {
-    cursor c;
-    arena_state am;
-    pool_state pm;
+struct fuzz_state {
+    struct cursor c;
+    struct arena_state am;
+    struct pool_state pm;
     oa_arena *foreign_arena;
     oa_pool *foreign_pool;
     void *foreign_block;
-} fuzz_state;
+};
 
-static void arena_verify(const arena_state *a)
+static void arena_verify(const struct arena_state *a)
 {
     FUZZ_CHECK(oa_arena_capacity(a->arena) == a->capacity);
     FUZZ_CHECK(oa_arena_bytes_used(a->arena) == a->offset);
     FUZZ_CHECK(oa_arena_bytes_remaining(a->arena) == a->capacity - a->offset);
 }
 
-static void arena_make(arena_state *a, cursor *c)
+static void arena_make(struct arena_state *a, struct cursor *c)
 {
     size_t skew = take(c) % 16;
     unsigned fixed = take(c) & 1u;
@@ -136,7 +136,7 @@ static void arena_make(arena_state *a, cursor *c)
     arena_verify(a);
 }
 
-static void arena_reset(arena_state *a)
+static void arena_reset(struct arena_state *a)
 {
     FUZZ_CHECK(oa_arena_reset(a->arena) == OA_OK);
     a->offset = 0;
@@ -144,7 +144,7 @@ static void arena_reset(arena_state *a)
     arena_verify(a);
 }
 
-static void arena_alloc_op(arena_state *a, size_t size, size_t alignment)
+static void arena_alloc_op(struct arena_state *a, size_t size, size_t alignment)
 {
     if (a->span_count >= FUZZ_MAX_SPANS) {
         arena_reset(a);
@@ -191,7 +191,7 @@ static void arena_alloc_op(arena_state *a, size_t size, size_t alignment)
     arena_verify(a);
 }
 
-static void arena_checkpoint_op(arena_state *a)
+static void arena_checkpoint_op(struct arena_state *a)
 {
     oa_arena_checkpoint cp;
     FUZZ_CHECK(oa_arena_checkpoint_save(a->arena, &cp) == OA_OK);
@@ -201,7 +201,8 @@ static void arena_checkpoint_op(arena_state *a)
     }
 }
 
-static void arena_rollback_op(arena_state *a, oa_arena *foreign, cursor *c)
+static void arena_rollback_op(struct arena_state *a, oa_arena *foreign,
+                              struct cursor *c)
 {
     oa_arena_checkpoint cp;
     unsigned sel = take(c) % 4;
@@ -234,7 +235,7 @@ static void arena_rollback_op(arena_state *a, oa_arena *foreign, cursor *c)
     arena_verify(a);
 }
 
-static void pool_verify(const pool_state *p)
+static void pool_verify(const struct pool_state *p)
 {
     FUZZ_CHECK(oa_pool_block_size(p->pool) == p->block_size);
     FUZZ_CHECK(oa_pool_capacity(p->pool) == p->block_count);
@@ -244,7 +245,7 @@ static void pool_verify(const pool_state *p)
 
 /* Creates a pool from three configuration bytes. Invalid configurations must
  * leave the handle NULL. */
-static void pool_make(pool_state *p, cursor *c)
+static void pool_make(struct pool_state *p, struct cursor *c)
 {
     if (p->pool != NULL) {
         oa_pool_destroy(p->pool);
@@ -281,7 +282,7 @@ static void pool_make(pool_state *p, cursor *c)
     pool_verify(p);
 }
 
-static void pool_alloc_op(pool_state *p)
+static void pool_alloc_op(struct pool_state *p)
 {
     oa_status expected =
         (p->live_count == p->block_count) ? OA_EXHAUSTED : OA_OK;
@@ -307,7 +308,7 @@ static void pool_alloc_op(pool_state *p)
     pool_verify(p);
 }
 
-static size_t pool_find(const pool_state *p, const void *ptr)
+static size_t pool_find(const struct pool_state *p, const void *ptr)
 {
     for (size_t i = 0; i < p->live_count; i++) {
         if (p->live[i] == ptr) {
@@ -317,7 +318,8 @@ static size_t pool_find(const pool_state *p, const void *ptr)
     return SIZE_MAX;
 }
 
-static void pool_free_op(pool_state *p, void *foreign_block, cursor *c)
+static void pool_free_op(struct pool_state *p, void *foreign_block,
+                         struct cursor *c)
 {
     void *ptr;
     unsigned sel = take(c) % 6;
@@ -349,7 +351,7 @@ static void pool_free_op(pool_state *p, void *foreign_block, cursor *c)
     pool_verify(p);
 }
 
-static void pool_reset_op(pool_state *p)
+static void pool_reset_op(struct pool_state *p)
 {
     FUZZ_CHECK(oa_pool_reset(p->pool) == OA_OK);
     p->live_count = 0;
@@ -358,7 +360,7 @@ static void pool_reset_op(pool_state *p)
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
-    fuzz_state s;
+    struct fuzz_state s;
     memset(&s, 0, sizeof(s));
     s.c.data = data;
     s.c.size = size;
