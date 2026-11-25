@@ -20,7 +20,7 @@ struct scenario {
     size_t size;
     size_t alignment;
     unsigned count;
-    struct scenario_kind kind;
+    enum scenario_kind kind;
 };
 
 struct bench_result {
@@ -156,7 +156,7 @@ static struct bench_result run_scenario(const struct scenario *s)
 {
     if (s->kind != KIND_ARENA && s->kind != KIND_POOL &&
         s->kind != KIND_MALLOC) {
-        fail("unknown struct scenario kind");
+        fail("unknown scenario kind");
     }
     if (s->kind == KIND_ARENA) {
         return bench_arena(s);
