@@ -46,7 +46,7 @@ static void fail(const char *message)
     exit(1);
 }
 
-static void check_status(oa_status status)
+static void check_status(enum oa_status status)
 {
     if (status != OA_OK) {
         fail("openarena operation returned an error");
@@ -80,7 +80,7 @@ static unsigned char touch(void *ptr, unsigned value)
 
 static struct bench_result bench_arena(const struct scenario *s)
 {
-    oa_arena *arena = NULL;
+    struct oa_arena *arena = NULL;
     check_status(oa_arena_create(ARENA_BYTES, NULL, &arena));
 
     unsigned long long checksum = 0;
@@ -104,7 +104,7 @@ static struct bench_result bench_arena(const struct scenario *s)
 
 static struct bench_result bench_pool(const struct scenario *s)
 {
-    oa_pool *pool = NULL;
+    struct oa_pool *pool = NULL;
     check_status(oa_pool_create(s->size, s->count, s->alignment, NULL, &pool));
     void **ptrs = (void **)xmalloc(s->count * sizeof(*ptrs));
 

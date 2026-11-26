@@ -4,7 +4,7 @@
 
 int main()
 {
-    oa_arena *arena = nullptr;
+    struct oa_arena *arena = nullptr;
     if (oa_arena_create(256, nullptr, &arena) != OA_OK) {
         return 1;
     }
@@ -17,7 +17,7 @@ int main()
                   oa_arena_bytes_used(arena) == 0;
     oa_arena_destroy(arena);
 
-    oa_pool *pool = nullptr;
+    struct oa_pool *pool = nullptr;
     void *block = nullptr;
     failed = failed || oa_pool_create(24, 2, 16, nullptr, &pool) != OA_OK ||
              oa_pool_alloc(pool, &block) != OA_OK ||

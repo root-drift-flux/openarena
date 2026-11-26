@@ -2,7 +2,7 @@
 
 int main(void)
 {
-    oa_arena *arena = NULL;
+    struct oa_arena *arena = NULL;
     if (oa_arena_create(256, NULL, &arena) != OA_OK) {
         return 1;
     }
@@ -16,7 +16,7 @@ int main(void)
                  oa_arena_alloc(arena, 8, 3, &aligned) != OA_ALIGNMENT_INVALID;
     oa_arena_destroy(arena);
 
-    oa_pool *pool = NULL;
+    struct oa_pool *pool = NULL;
     void *block = NULL;
     failed = failed || oa_pool_create(24, 2, 16, NULL, &pool) != OA_OK ||
              oa_pool_alloc(pool, &block) != OA_OK ||

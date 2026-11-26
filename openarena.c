@@ -30,7 +30,7 @@ _Static_assert(_Alignof(union oa_alignment_probe) <= OA_MAX_ALIGNMENT,
                "openarena maximum alignment must cover fundamental types");
 
 struct oa_arena {
-    oa_allocator allocator;
+    struct oa_allocator allocator;
     unsigned char *buffer;
     unsigned char *raw_buffer;
     size_t capacity;
@@ -38,7 +38,7 @@ struct oa_arena {
 };
 
 struct oa_pool {
-    oa_allocator allocator;
+    struct oa_allocator allocator;
     unsigned char *storage;
     unsigned char *raw_storage;
     unsigned char *occupied;
@@ -63,9 +63,9 @@ static void default_free(void *context, void *ptr)
     free(ptr);
 }
 
-static oa_allocator resolve_allocator(const oa_options *options)
+static struct oa_allocator resolve_allocator(const struct oa_options *options)
 {
-    oa_allocator allocator;
+    struct oa_allocator allocator;
 
     if (options == NULL) {
         allocator.alloc = default_alloc;
@@ -84,7 +84,7 @@ static oa_allocator resolve_allocator(const oa_options *options)
     return allocator;
 }
 
-static oa_status validate_alignment(size_t alignment)
+static enum oa_status validate_alignment(size_t alignment)
 {
     if (alignment == 0 || alignment > OA_MAX_ALIGNMENT ||
         (alignment & (alignment - 1)) != 0) {
@@ -110,7 +110,7 @@ static unsigned char *align_pointer(unsigned char *raw, size_t alignment)
     return raw + alignment_padding(raw, alignment);
 }
 
-const char *oa_status_string(oa_status status)
+const char *oa_status_string(enum oa_status status)
 {
     switch (status) {
     case OA_OK:
@@ -130,8 +130,9 @@ const char *oa_status_string(oa_status status)
     }
 }
 
-oa_status oa_arena_create(size_t capacity, const oa_options *options,
-                          oa_arena **out_arena)
+enum oa_status oa_arena_create(size_t capacity,
+                               const struct oa_options *options,
+                               struct oa_arena **out_arena)
 {
     if (out_arena == NULL || capacity == 0) {
         return OA_INVALID_ARGUMENT;
@@ -140,8 +141,8 @@ oa_status oa_arena_create(size_t capacity, const oa_options *options,
         return OA_OUT_OF_MEMORY;
     }
 
-    oa_allocator allocator = resolve_allocator(options);
-    oa_arena *arena = allocator.alloc(allocator.context, sizeof(*arena));
+    struct oa_allocator allocator = resolve_allocator(options);
+    struct oa_arena *arena = allocator.alloc(allocator.context, sizeof(*arena));
     if (arena == NULL) {
         return OA_OUT_OF_MEMORY;
     }
@@ -162,15 +163,16 @@ oa_status oa_arena_create(size_t capacity, const oa_options *options,
     return OA_OK;
 }
 
-oa_status oa_arena_create_fixed(void *buffer, size_t capacity,
-                                const oa_options *options, oa_arena **out_arena)
+enum oa_status oa_arena_create_fixed(void *buffer, size_t capacity,
+                                     const struct oa_options *options,
+                                     struct oa_arena **out_arena)
 {
     if (buffer == NULL || capacity == 0 || out_arena == NULL) {
         return OA_INVALID_ARGUMENT;
     }
 
-    oa_allocator allocator = resolve_allocator(options);
-    oa_arena *arena = allocator.alloc(allocator.context, sizeof(*arena));
+    struct oa_allocator allocator = resolve_allocator(options);
+    struct oa_arena *arena = allocator.alloc(allocator.context, sizeof(*arena));
     if (arena == NULL) {
         return OA_OUT_OF_MEMORY;
     }
@@ -184,20 +186,20 @@ oa_status oa_arena_create_fixed(void *buffer, size_t capacity,
     return OA_OK;
 }
 
-void oa_arena_destroy(oa_arena *arena)
+void oa_arena_destroy(struct oa_arena *arena)
 {
     if (arena == NULL) {
         return;
     }
 
-    oa_allocator allocator = arena->allocator;
+    struct oa_allocator allocator = arena->allocator;
     if (arena->raw_buffer != NULL) {
         allocator.free(allocator.context, arena->raw_buffer);
     }
     allocator.free(allocator.context, arena);
 }
 
-oa_status oa_arena_reset(oa_arena *arena)
+enum oa_status oa_arena_reset(struct oa_arena *arena)
 {
     if (arena == NULL) {
         return OA_INVALID_ARGUMENT;
@@ -207,14 +209,14 @@ oa_status oa_arena_reset(oa_arena *arena)
     return OA_OK;
 }
 
-oa_status oa_arena_alloc(oa_arena *arena, size_t size, size_t alignment,
-                         void **out_ptr)
+enum oa_status oa_arena_alloc(struct oa_arena *arena, size_t size,
+                              size_t alignment, void **out_ptr)
 {
     if (arena == NULL || out_ptr == NULL || size == 0) {
         return OA_INVALID_ARGUMENT;
     }
 
-    oa_status status = validate_alignment(alignment);
+    enum oa_status status = validate_alignment(alignment);
     if (status != OA_OK) {
         return status;
     }
@@ -231,8 +233,9 @@ oa_status oa_arena_alloc(oa_arena *arena, size_t size, size_t alignment,
     return OA_OK;
 }
 
-oa_status oa_arena_checkpoint_save(const oa_arena *arena,
-                                   oa_arena_checkpoint *out_checkpoint)
+enum oa_status
+oa_arena_checkpoint_save(const struct oa_arena *arena,
+                         struct oa_arena_checkpoint *out_checkpoint)
 {
     if (arena == NULL || out_checkpoint == NULL) {
         return OA_INVALID_ARGUMENT;
@@ -243,7 +246,8 @@ oa_status oa_arena_checkpoint_save(const oa_arena *arena,
     return OA_OK;
 }
 
-oa_status oa_arena_rollback(oa_arena *arena, oa_arena_checkpoint checkpoint)
+enum oa_status oa_arena_rollback(struct oa_arena *arena,
+                                 struct oa_arena_checkpoint checkpoint)
 {
     if (arena == NULL || checkpoint.owner != arena ||
         checkpoint.offset > arena->offset) {
@@ -254,30 +258,31 @@ oa_status oa_arena_rollback(oa_arena *arena, oa_arena_checkpoint checkpoint)
     return OA_OK;
 }
 
-size_t oa_arena_capacity(const oa_arena *arena)
+size_t oa_arena_capacity(const struct oa_arena *arena)
 {
     return arena == NULL ? 0 : arena->capacity;
 }
 
-size_t oa_arena_bytes_used(const oa_arena *arena)
+size_t oa_arena_bytes_used(const struct oa_arena *arena)
 {
     return arena == NULL ? 0 : arena->offset;
 }
 
-size_t oa_arena_bytes_remaining(const oa_arena *arena)
+size_t oa_arena_bytes_remaining(const struct oa_arena *arena)
 {
     return arena == NULL ? 0 : arena->capacity - arena->offset;
 }
 
-oa_status oa_pool_create(size_t block_size, size_t block_count,
-                         size_t alignment, const oa_options *options,
-                         oa_pool **out_pool)
+enum oa_status oa_pool_create(size_t block_size, size_t block_count,
+                              size_t alignment,
+                              const struct oa_options *options,
+                              struct oa_pool **out_pool)
 {
     if (out_pool == NULL || block_size == 0 || block_count == 0) {
         return OA_INVALID_ARGUMENT;
     }
 
-    oa_status status = validate_alignment(alignment);
+    enum oa_status status = validate_alignment(alignment);
     if (status != OA_OK) {
         return status;
     }
@@ -297,8 +302,8 @@ oa_status oa_pool_create(size_t block_size, size_t block_count,
         return OA_OUT_OF_MEMORY;
     }
 
-    oa_allocator allocator = resolve_allocator(options);
-    oa_pool *pool = allocator.alloc(allocator.context, sizeof(*pool));
+    struct oa_allocator allocator = resolve_allocator(options);
+    struct oa_pool *pool = allocator.alloc(allocator.context, sizeof(*pool));
     if (pool == NULL) {
         return OA_OUT_OF_MEMORY;
     }
@@ -346,20 +351,20 @@ oa_status oa_pool_create(size_t block_size, size_t block_count,
     return OA_OK;
 }
 
-void oa_pool_destroy(oa_pool *pool)
+void oa_pool_destroy(struct oa_pool *pool)
 {
     if (pool == NULL) {
         return;
     }
 
-    oa_allocator allocator = pool->allocator;
+    struct oa_allocator allocator = pool->allocator;
     allocator.free(allocator.context, pool->raw_storage);
     allocator.free(allocator.context, pool->occupied);
     allocator.free(allocator.context, pool->free_stack);
     allocator.free(allocator.context, pool);
 }
 
-oa_status oa_pool_alloc(oa_pool *pool, void **out_ptr)
+enum oa_status oa_pool_alloc(struct oa_pool *pool, void **out_ptr)
 {
     if (pool == NULL || out_ptr == NULL) {
         return OA_INVALID_ARGUMENT;
@@ -375,7 +380,7 @@ oa_status oa_pool_alloc(oa_pool *pool, void **out_ptr)
     return OA_OK;
 }
 
-oa_status oa_pool_free(oa_pool *pool, void *ptr)
+enum oa_status oa_pool_free(struct oa_pool *pool, void *ptr)
 {
     if (pool == NULL) {
         return OA_INVALID_ARGUMENT;
@@ -407,7 +412,7 @@ oa_status oa_pool_free(oa_pool *pool, void *ptr)
     return OA_OK;
 }
 
-oa_status oa_pool_reset(oa_pool *pool)
+enum oa_status oa_pool_reset(struct oa_pool *pool)
 {
     if (pool == NULL) {
         return OA_INVALID_ARGUMENT;
@@ -422,22 +427,22 @@ oa_status oa_pool_reset(oa_pool *pool)
     return OA_OK;
 }
 
-size_t oa_pool_block_size(const oa_pool *pool)
+size_t oa_pool_block_size(const struct oa_pool *pool)
 {
     return pool == NULL ? 0 : pool->block_size;
 }
 
-size_t oa_pool_capacity(const oa_pool *pool)
+size_t oa_pool_capacity(const struct oa_pool *pool)
 {
     return pool == NULL ? 0 : pool->block_count;
 }
 
-size_t oa_pool_in_use(const oa_pool *pool)
+size_t oa_pool_in_use(const struct oa_pool *pool)
 {
     return pool == NULL ? 0 : pool->in_use;
 }
 
-size_t oa_pool_available(const oa_pool *pool)
+size_t oa_pool_available(const struct oa_pool *pool)
 {
     return pool == NULL ? 0 : pool->block_count - pool->in_use;
 }

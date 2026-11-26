@@ -18,14 +18,14 @@
 static unsigned char marker_storage[16];
 /* Volatile so the analyzer cannot fold these into enum-range constants. */
 static volatile int raw_status_values[2] = { 12345, -99 };
-#define MARKER_ARENA ((oa_arena *)&marker_storage[0])
-#define MARKER_POOL ((oa_pool *)&marker_storage[0])
+#define MARKER_ARENA ((struct oa_arena *)&marker_storage[0])
+#define MARKER_POOL ((struct oa_pool *)&marker_storage[0])
 #define MARKER_VOID ((void *)&marker_storage[0])
 
 /* Builds out-of-range status values without constant enum casts. */
-static oa_status raw_status(int value)
+static enum oa_status raw_status(int value)
 {
-    oa_status status;
+    enum oa_status status;
     memcpy(&status, &value, sizeof(status));
     return status;
 }
@@ -225,9 +225,9 @@ static void test_status_strings(void)
 
 static void test_arena_null_arguments(void)
 {
-    oa_arena *arena = MARKER_ARENA;
+    struct oa_arena *arena = MARKER_ARENA;
     void *out = MARKER_VOID;
-    oa_arena_checkpoint checkpoint;
+    struct oa_arena_checkpoint checkpoint;
 
     assert(oa_arena_create(0, NULL, &arena) == OA_INVALID_ARGUMENT);
     assert(arena == MARKER_ARENA);
@@ -243,7 +243,7 @@ static void test_arena_null_arguments(void)
     assert(oa_arena_reset(NULL) == OA_INVALID_ARGUMENT);
     assert(oa_arena_alloc(NULL, 1, 1, &out) == OA_INVALID_ARGUMENT);
     assert(oa_arena_checkpoint_save(NULL, &checkpoint) == OA_INVALID_ARGUMENT);
-    oa_arena_checkpoint zero = { 0, NULL };
+    struct oa_arena_checkpoint zero = { 0, NULL };
     assert(oa_arena_rollback(NULL, zero) == OA_INVALID_ARGUMENT);
 
     assert(oa_arena_capacity(NULL) == 0);
@@ -255,7 +255,7 @@ static void test_arena_null_arguments(void)
 
 static void test_arena_create_and_getters(void)
 {
-    oa_arena *arena = NULL;
+    struct oa_arena *arena = NULL;
     assert(oa_arena_create(1024, NULL, &arena) == OA_OK);
     assert(arena != NULL);
     assert(oa_arena_capacity(arena) == 1024);
@@ -279,12 +279,12 @@ static void test_arena_options_copied(void)
     struct tracking_allocator t;
     tracking_init(&t);
 
-    oa_options options;
+    struct oa_options options;
     options.allocator.alloc = tracking_alloc;
     options.allocator.free = tracking_free;
     options.allocator.context = &t;
 
-    oa_arena *arena = NULL;
+    struct oa_arena *arena = NULL;
     assert(oa_arena_create(128, &options, &arena) == OA_OK);
     assert(t.alloc_calls == 2);
     assert(t.live_blocks == 2);
@@ -312,13 +312,13 @@ static void test_arena_create_allocation_failure_sweep(void)
         tracking_init(&t);
         tracking_arm(&t, fail_at);
 
-        oa_options options;
+        struct oa_options options;
         options.allocator.alloc = tracking_alloc;
         options.allocator.free = tracking_free;
         options.allocator.context = &t;
 
-        oa_arena *arena = MARKER_ARENA;
-        oa_status status = oa_arena_create(128, &options, &arena);
+        struct oa_arena *arena = MARKER_ARENA;
+        enum oa_status status = oa_arena_create(128, &options, &arena);
         if (status == OA_OK) {
             assert(fail_at == 2);
             assert(arena != MARKER_ARENA);
@@ -350,13 +350,13 @@ static void test_arena_fixed_allocation_failure_sweep(void)
         tracking_init(&t);
         tracking_arm(&t, fail_at);
 
-        oa_options options;
+        struct oa_options options;
         options.allocator.alloc = tracking_alloc;
         options.allocator.free = tracking_free;
         options.allocator.context = &t;
 
-        oa_arena *arena = MARKER_ARENA;
-        oa_status status =
+        struct oa_arena *arena = MARKER_ARENA;
+        enum oa_status status =
             oa_arena_create_fixed(buffer, sizeof(buffer), &options, &arena);
         if (status == OA_OK) {
             assert(fail_at == 1);
@@ -386,12 +386,12 @@ static void test_arena_null_allocator_everywhere(void)
     always_null_free_calls = 0;
     always_null_nonnull_free_seen = 0;
 
-    oa_options options;
+    struct oa_options options;
     options.allocator.alloc = always_null_alloc;
     options.allocator.free = always_null_free;
     options.allocator.context = NULL;
 
-    oa_arena *arena = MARKER_ARENA;
+    struct oa_arena *arena = MARKER_ARENA;
     assert(oa_arena_create(64, &options, &arena) == OA_OUT_OF_MEMORY);
     assert(arena == MARKER_ARENA);
     assert(always_null_calls == 1);
@@ -409,7 +409,7 @@ static void test_arena_null_allocator_everywhere(void)
 
 static void test_arena_fallback_default_callbacks(void)
 {
-    oa_options options;
+    struct oa_options options;
 
     /* Custom alloc with a NULL free callback must use free for cleanup. */
     fallback_reset();
@@ -418,7 +418,7 @@ static void test_arena_fallback_default_callbacks(void)
     options.allocator.context = NULL;
 
     unsigned char buffer[32];
-    oa_arena *arena = NULL;
+    struct oa_arena *arena = NULL;
     assert(oa_arena_create_fixed(buffer, sizeof(buffer), &options, &arena) ==
            OA_OK);
     assert(fallback_alloc_calls == 1);
@@ -448,18 +448,18 @@ static void test_arena_operations_never_allocate(void)
     struct tracking_allocator t;
     tracking_init(&t);
 
-    oa_options options;
+    struct oa_options options;
     options.allocator.alloc = tracking_alloc;
     options.allocator.free = tracking_free;
     options.allocator.context = &t;
 
-    oa_arena *arena = NULL;
+    struct oa_arena *arena = NULL;
     assert(oa_arena_create(256, &options, &arena) == OA_OK);
     assert(t.alloc_calls == 2);
 
     tracking_arm(&t, 0);
 
-    oa_arena_checkpoint cp;
+    struct oa_arena_checkpoint cp;
     void *ptr = NULL;
     void *ptr2 = NULL;
     assert(oa_arena_alloc(arena, 16, 16, &ptr) == OA_OK);
@@ -495,7 +495,7 @@ static void test_arena_alignment_owned(void)
 
     for (size_t a = 0; a < VALID_ALIGNMENT_COUNT; a++) {
         size_t alignment = valid_alignments[a];
-        oa_arena *arena = NULL;
+        struct oa_arena *arena = NULL;
         assert(oa_arena_create(4096, NULL, &arena) == OA_OK);
 
         void *first = NULL;
@@ -541,7 +541,7 @@ static void test_arena_alignment_fixed(void)
         unsigned char *buffer = storage + skews[s];
         for (size_t a = 0; a < VALID_ALIGNMENT_COUNT; a++) {
             size_t alignment = valid_alignments[a];
-            oa_arena *arena = NULL;
+            struct oa_arena *arena = NULL;
             assert(oa_arena_create_fixed(buffer, 1500, NULL, &arena) == OA_OK);
 
             void *first = NULL;
@@ -576,7 +576,7 @@ static void test_arena_exact_fit_one_byte_short_padding_exhaustion(void)
 
         /* Exact fit: 1 byte at offset 0, then padding + 5 bytes. */
         {
-            oa_arena *arena = NULL;
+            struct oa_arena *arena = NULL;
             size_t capacity = 1 + padding + 5;
             assert(oa_arena_create_fixed(base, capacity, NULL, &arena) ==
                    OA_OK);
@@ -600,7 +600,7 @@ static void test_arena_exact_fit_one_byte_short_padding_exhaustion(void)
 
         /* One byte short: size 5 cannot fit, size 4 fits exactly. */
         {
-            oa_arena *arena = NULL;
+            struct oa_arena *arena = NULL;
             size_t capacity = 1 + padding + 4;
             assert(oa_arena_create_fixed(base, capacity, NULL, &arena) ==
                    OA_OK);
@@ -622,7 +622,7 @@ static void test_arena_exact_fit_one_byte_short_padding_exhaustion(void)
 
         /* Padding exhaustion: room for the size but not the padding. */
         if (padding > 0) {
-            oa_arena *arena = NULL;
+            struct oa_arena *arena = NULL;
             size_t capacity = 1 + padding - 1;
             assert(oa_arena_create_fixed(base, capacity, NULL, &arena) ==
                    OA_OK);
@@ -643,7 +643,7 @@ static void test_arena_exact_fit_one_byte_short_padding_exhaustion(void)
 static void test_arena_invalid_inputs(void)
 {
     unsigned char buffer[64];
-    oa_arena *arena = NULL;
+    struct oa_arena *arena = NULL;
     assert(oa_arena_create_fixed(buffer, sizeof(buffer), NULL, &arena) ==
            OA_OK);
 
@@ -679,12 +679,12 @@ static void test_arena_size_max_boundaries(void)
     /* Owned creation with unusable capacities never reaches the allocator. */
     struct tracking_allocator t;
     tracking_init(&t);
-    oa_options options;
+    struct oa_options options;
     options.allocator.alloc = tracking_alloc;
     options.allocator.free = tracking_free;
     options.allocator.context = &t;
 
-    oa_arena *arena = MARKER_ARENA;
+    struct oa_arena *arena = MARKER_ARENA;
     assert(oa_arena_create(SIZE_MAX, &options, &arena) == OA_OUT_OF_MEMORY);
     assert(arena == MARKER_ARENA);
     assert(t.alloc_calls == 0);
@@ -743,11 +743,11 @@ static void test_arena_size_max_boundaries(void)
 static void test_arena_checkpoints(void)
 {
     _Alignas(64) unsigned char storage[512];
-    oa_arena *arena = NULL;
+    struct oa_arena *arena = NULL;
     assert(oa_arena_create_fixed(storage, sizeof(storage), NULL, &arena) ==
            OA_OK);
 
-    oa_arena_checkpoint cp0;
+    struct oa_arena_checkpoint cp0;
     assert(oa_arena_checkpoint_save(arena, &cp0) == OA_OK);
     assert(cp0.offset == 0);
     assert(cp0.owner == arena);
@@ -757,7 +757,7 @@ static void test_arena_checkpoints(void)
     ((unsigned char *)first)[0] = 0x5A;
     assert(oa_arena_bytes_used(arena) == 16);
 
-    oa_arena_checkpoint cp1;
+    struct oa_arena_checkpoint cp1;
     assert(oa_arena_checkpoint_save(arena, &cp1) == OA_OK);
     assert(cp1.offset == 16);
 
@@ -765,7 +765,7 @@ static void test_arena_checkpoints(void)
     assert(oa_arena_alloc(arena, 32, 16, &second) == OA_OK);
     assert(oa_arena_bytes_used(arena) == 48);
 
-    oa_arena_checkpoint cp2;
+    struct oa_arena_checkpoint cp2;
     assert(oa_arena_checkpoint_save(arena, &cp2) == OA_OK);
     assert(cp2.offset == 48);
 
@@ -798,9 +798,9 @@ static void test_arena_checkpoints(void)
     assert(oa_arena_bytes_used(arena) == 4);
 
     /* Wrong-arena checkpoints are rejected. */
-    oa_arena *other = NULL;
+    struct oa_arena *other = NULL;
     assert(oa_arena_create_fixed(storage, 64, NULL, &other) == OA_OK);
-    oa_arena_checkpoint other_cp;
+    struct oa_arena_checkpoint other_cp;
     assert(oa_arena_checkpoint_save(other, &other_cp) == OA_OK);
     assert(oa_arena_rollback(arena, other_cp) == OA_INVALID_ARGUMENT);
     assert(oa_arena_bytes_used(arena) == 4);
@@ -809,12 +809,12 @@ static void test_arena_checkpoints(void)
 
     /* NULL arguments. */
     assert(oa_arena_checkpoint_save(arena, NULL) == OA_INVALID_ARGUMENT);
-    oa_arena_checkpoint bad = { 0, NULL };
+    struct oa_arena_checkpoint bad = { 0, NULL };
     assert(oa_arena_rollback(arena, bad) == OA_INVALID_ARGUMENT);
     assert(oa_arena_bytes_used(arena) == 4);
 
     /* A checkpoint taken before reset becomes a future offset. */
-    oa_arena_checkpoint before_reset;
+    struct oa_arena_checkpoint before_reset;
     assert(oa_arena_checkpoint_save(arena, &before_reset) == OA_OK);
     assert(before_reset.offset == 4);
     assert(oa_arena_reset(arena) == OA_OK);
@@ -832,7 +832,7 @@ static void test_arena_checkpoints(void)
 
 static void test_pool_null_arguments(void)
 {
-    oa_pool *pool = MARKER_POOL;
+    struct oa_pool *pool = MARKER_POOL;
     void *out = MARKER_VOID;
 
     assert(oa_pool_create(0, 4, 1, NULL, &pool) == OA_INVALID_ARGUMENT);
@@ -846,7 +846,7 @@ static void test_pool_null_arguments(void)
     assert(pool == MARKER_POOL);
 
     assert(oa_pool_alloc(NULL, &out) == OA_INVALID_ARGUMENT);
-    oa_pool *real = NULL;
+    struct oa_pool *real = NULL;
     assert(oa_pool_create(16, 2, 8, NULL, &real) == OA_OK);
     assert(oa_pool_alloc(real, NULL) == OA_INVALID_ARGUMENT);
     assert(oa_pool_free(NULL, out) == OA_INVALID_ARGUMENT);
@@ -865,14 +865,14 @@ static void test_pool_create_arithmetic_overflow(void)
 {
     struct tracking_allocator t;
     tracking_init(&t);
-    oa_options options;
+    struct oa_options options;
     options.allocator.alloc = tracking_alloc;
     options.allocator.free = tracking_free;
     options.allocator.context = &t;
 
     void *sentinel = (void *)&sentinel;
     (void)sentinel;
-    oa_pool *pool = MARKER_POOL;
+    struct oa_pool *pool = MARKER_POOL;
 
     static const struct {
         size_t block_size;
@@ -908,13 +908,13 @@ static void test_pool_create_allocation_failure_sweep(void)
         tracking_init(&t);
         tracking_arm(&t, fail_at);
 
-        oa_options options;
+        struct oa_options options;
         options.allocator.alloc = tracking_alloc;
         options.allocator.free = tracking_free;
         options.allocator.context = &t;
 
-        oa_pool *pool = MARKER_POOL;
-        oa_status status = oa_pool_create(13, 4, 256, &options, &pool);
+        struct oa_pool *pool = MARKER_POOL;
+        enum oa_status status = oa_pool_create(13, 4, 256, &options, &pool);
         if (status == OA_OK) {
             assert(fail_at == 4);
             assert(pool != MARKER_POOL);
@@ -943,12 +943,12 @@ static void test_pool_null_allocator_everywhere(void)
     always_null_free_calls = 0;
     always_null_nonnull_free_seen = 0;
 
-    oa_options options;
+    struct oa_options options;
     options.allocator.alloc = always_null_alloc;
     options.allocator.free = always_null_free;
     options.allocator.context = NULL;
 
-    oa_pool *pool = MARKER_POOL;
+    struct oa_pool *pool = MARKER_POOL;
     assert(oa_pool_create(16, 4, 8, &options, &pool) == OA_OUT_OF_MEMORY);
     assert(pool == MARKER_POOL);
     assert(always_null_calls == 1);
@@ -961,12 +961,12 @@ static void test_pool_operations_never_allocate(void)
     struct tracking_allocator t;
     tracking_init(&t);
 
-    oa_options options;
+    struct oa_options options;
     options.allocator.alloc = tracking_alloc;
     options.allocator.free = tracking_free;
     options.allocator.context = &t;
 
-    oa_pool *pool = NULL;
+    struct oa_pool *pool = NULL;
     assert(oa_pool_create(24, 4, 16, &options, &pool) == OA_OK);
     assert(t.alloc_calls == 4);
 
@@ -1016,7 +1016,7 @@ static void test_pool_alignment_and_stride(void)
         size_t alignment = cases[c].alignment;
         size_t stride = (block_size + alignment - 1) & ~(alignment - 1);
 
-        oa_pool *pool = NULL;
+        struct oa_pool *pool = NULL;
         assert(oa_pool_create(block_size, 3, alignment, NULL, &pool) == OA_OK);
         assert(oa_pool_block_size(pool) == block_size);
         assert(oa_pool_capacity(pool) == 3);
@@ -1077,7 +1077,7 @@ static void test_pool_every_alignment_returns_aligned_blocks(void)
 {
     for (size_t a = 0; a < VALID_ALIGNMENT_COUNT; a++) {
         size_t alignment = valid_alignments[a];
-        oa_pool *pool = NULL;
+        struct oa_pool *pool = NULL;
         assert(oa_pool_create(13, 5, alignment, NULL, &pool) == OA_OK);
 
         void *blocks[5];
@@ -1104,7 +1104,7 @@ static void test_pool_every_alignment_returns_aligned_blocks(void)
 
 static void test_pool_free_reuse_and_invalid_frees(void)
 {
-    oa_pool *pool = NULL;
+    struct oa_pool *pool = NULL;
     assert(oa_pool_create(24, 4, 16, NULL, &pool) == OA_OK);
 
     void *blocks[4];
@@ -1149,7 +1149,7 @@ static void test_pool_free_reuse_and_invalid_frees(void)
     assert(oa_pool_in_use(pool) == 4);
 
     /* Foreign pool block. */
-    oa_pool *other = NULL;
+    struct oa_pool *other = NULL;
     assert(oa_pool_create(24, 4, 16, NULL, &other) == OA_OK);
     void *foreign_block = NULL;
     assert(oa_pool_alloc(other, &foreign_block) == OA_OK);
@@ -1209,7 +1209,7 @@ static void test_pool_free_reuse_and_invalid_frees(void)
 
 static void test_pool_reset_does_not_zero(void)
 {
-    oa_pool *pool = NULL;
+    struct oa_pool *pool = NULL;
     assert(oa_pool_create(32, 4, 8, NULL, &pool) == OA_OK);
 
     void *blocks[4];
@@ -1250,12 +1250,12 @@ static void test_pool_options_copied(void)
     struct tracking_allocator t;
     tracking_init(&t);
 
-    oa_options options;
+    struct oa_options options;
     options.allocator.alloc = tracking_alloc;
     options.allocator.free = tracking_free;
     options.allocator.context = &t;
 
-    oa_pool *pool = NULL;
+    struct oa_pool *pool = NULL;
     assert(oa_pool_create(13, 4, 256, &options, &pool) == OA_OK);
     assert(t.alloc_calls == 4);
     assert(t.live_blocks == 4);
@@ -1287,20 +1287,20 @@ struct model_span {
 };
 
 struct model_state {
-    oa_arena *arena;
+    struct oa_arena *arena;
     unsigned char *base;
     size_t capacity;
     size_t offset;
     int is_fixed;
     struct model_span live[MODEL_MAX_LIVE];
     size_t live_count;
-    oa_arena_checkpoint checkpoints[MODEL_CHECKPOINT_COUNT];
+    struct oa_arena_checkpoint checkpoints[MODEL_CHECKPOINT_COUNT];
     size_t checkpoint_count;
-    oa_pool *pool;
+    struct oa_pool *pool;
     void *pool_live[POOL_MODEL_MAX];
     size_t pool_live_count;
     void *last_freed;
-    oa_arena *foreign_arena;
+    struct oa_arena *foreign_arena;
     unsigned char *foreign_buffer;
     void *foreign;
     size_t pool_alignment;
@@ -1382,7 +1382,7 @@ static void model_arena_alloc(struct model_state *m, size_t size,
         return;
     }
 
-    oa_status expected;
+    enum oa_status expected;
     size_t padding = 0;
     if (size == 0) {
         expected = OA_INVALID_ARGUMENT;
@@ -1404,7 +1404,7 @@ static void model_arena_alloc(struct model_state *m, size_t size,
         }
     }
 
-    oa_status status = oa_arena_alloc(m->arena, size, alignment, &out);
+    enum oa_status status = oa_arena_alloc(m->arena, size, alignment, &out);
     REQUIRE(status == expected);
 
     if (status == OA_OK) {
@@ -1440,7 +1440,7 @@ static void model_arena_alloc(struct model_state *m, size_t size,
 static void model_arena_checkpoint_save(struct model_state *m)
 {
     size_t slot;
-    oa_arena_checkpoint cp;
+    struct oa_arena_checkpoint cp;
     if (m->arena == NULL) {
         REQUIRE(oa_arena_checkpoint_save(NULL, &cp) == OA_INVALID_ARGUMENT);
         return;
@@ -1457,16 +1457,17 @@ static void model_arena_checkpoint_save(struct model_state *m)
     m->checkpoints[slot] = cp;
 }
 
-static void model_arena_rollback(struct model_state *m, oa_arena_checkpoint cp)
+static void model_arena_rollback(struct model_state *m,
+                                 struct oa_arena_checkpoint cp)
 {
     if (m->arena == NULL) {
         REQUIRE(oa_arena_rollback(NULL, cp) == OA_INVALID_ARGUMENT);
         return;
     }
-    oa_status expected = (cp.owner == m->arena && cp.offset <= m->offset)
-                             ? OA_OK
-                             : OA_INVALID_ARGUMENT;
-    oa_status status = oa_arena_rollback(m->arena, cp);
+    enum oa_status expected = (cp.owner == m->arena && cp.offset <= m->offset)
+                                  ? OA_OK
+                                  : OA_INVALID_ARGUMENT;
+    enum oa_status status = oa_arena_rollback(m->arena, cp);
     REQUIRE(status == expected);
 
     if (status == OA_OK) {
@@ -1535,10 +1536,10 @@ static void model_pool_alloc(struct model_state *m)
     unsigned char sentinel = 0;
     void *out = &sentinel;
 
-    oa_status expected = (m->pool_live_count == oa_pool_capacity(m->pool))
-                             ? OA_EXHAUSTED
-                             : OA_OK;
-    oa_status status = oa_pool_alloc(m->pool, &out);
+    enum oa_status expected = (m->pool_live_count == oa_pool_capacity(m->pool))
+                                  ? OA_EXHAUSTED
+                                  : OA_OK;
+    enum oa_status status = oa_pool_alloc(m->pool, &out);
     REQUIRE(status == expected);
 
     if (status == OA_OK) {
@@ -1571,8 +1572,8 @@ static void model_pool_free(struct model_state *m, void *ptr)
         }
     }
 
-    oa_status expected = (index == SIZE_MAX) ? OA_INVALID_FREE : OA_OK;
-    oa_status status = oa_pool_free(m->pool, ptr);
+    enum oa_status expected = (index == SIZE_MAX) ? OA_INVALID_FREE : OA_OK;
+    enum oa_status status = oa_pool_free(m->pool, ptr);
     REQUIRE(status == expected);
 
     if (status == OA_OK) {
@@ -1619,10 +1620,10 @@ static void model_step(struct model_state *m, uint32_t operation)
     } else if (operation < 24) {
         model_arena_checkpoint_save(m);
     } else if (operation < 30) {
-        oa_arena_checkpoint cp;
+        struct oa_arena_checkpoint cp;
         uint32_t roll = next_random(&m->rng);
         if (roll % 4 == 0) {
-            oa_arena_checkpoint foreign;
+            struct oa_arena_checkpoint foreign;
             REQUIRE(oa_arena_checkpoint_save(m->foreign_arena, &foreign) ==
                     OA_OK);
             model_arena_rollback(m, foreign);
@@ -1630,7 +1631,7 @@ static void model_step(struct model_state *m, uint32_t operation)
             cp = m->checkpoints[next_random(&m->rng) % m->checkpoint_count];
             model_arena_rollback(m, cp);
         } else {
-            oa_arena_checkpoint null_cp = { 0, NULL };
+            struct oa_arena_checkpoint null_cp = { 0, NULL };
             model_arena_rollback(m, null_cp);
         }
     } else if (operation < 33) {

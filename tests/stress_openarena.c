@@ -76,14 +76,14 @@ struct span {
 };
 
 struct arena_model {
-    oa_arena *arena;
+    struct oa_arena *arena;
     int is_fixed;
     uintptr_t base;
     size_t capacity;
     size_t offset;
     struct span spans[MAX_SPANS];
     size_t span_count;
-    oa_arena_checkpoint checkpoints[MAX_CHECKPOINTS];
+    struct oa_arena_checkpoint checkpoints[MAX_CHECKPOINTS];
     size_t checkpoint_count;
 };
 
@@ -154,7 +154,7 @@ static void arena_alloc_op(struct arena_model *am, uint32_t *rs)
 
     unsigned char sentinel = 0;
     void *out = &sentinel;
-    oa_status expected;
+    enum oa_status expected;
     size_t padding = 0;
     if (size == 0) {
         expected = OA_INVALID_ARGUMENT;
@@ -168,7 +168,7 @@ static void arena_alloc_op(struct arena_model *am, uint32_t *rs)
                        : OA_OK;
     }
 
-    oa_status status = oa_arena_alloc(am->arena, size, alignment, &out);
+    enum oa_status status = oa_arena_alloc(am->arena, size, alignment, &out);
     CHECK(status == expected);
     if (status != OA_OK) {
         CHECK(out == &sentinel);
@@ -196,7 +196,7 @@ static void arena_alloc_op(struct arena_model *am, uint32_t *rs)
 
 static void arena_checkpoint_op(struct arena_model *am, uint32_t *rs)
 {
-    oa_arena_checkpoint cp;
+    struct oa_arena_checkpoint cp;
     CHECK(oa_arena_checkpoint_save(am->arena, &cp) == OA_OK);
     CHECK(cp.offset == am->offset);
     CHECK(cp.owner == am->arena);
@@ -208,10 +208,10 @@ static void arena_checkpoint_op(struct arena_model *am, uint32_t *rs)
     }
 }
 
-static void arena_rollback_op(struct arena_model *am, oa_arena *foreign,
+static void arena_rollback_op(struct arena_model *am, struct oa_arena *foreign,
                               uint32_t *rs)
 {
-    oa_arena_checkpoint cp;
+    struct oa_arena_checkpoint cp;
     uint32_t roll = rng_below(rs, 5);
     if (roll == 0) {
         CHECK(oa_arena_checkpoint_save(foreign, &cp) == OA_OK);
@@ -225,9 +225,9 @@ static void arena_rollback_op(struct arena_model *am, oa_arena *foreign,
         cp.owner = am->arena;
     }
 
-    oa_status expected = (cp.owner == am->arena && cp.offset <= am->offset)
-                             ? OA_OK
-                             : OA_INVALID_ARGUMENT;
+    enum oa_status expected = (cp.owner == am->arena && cp.offset <= am->offset)
+                                  ? OA_OK
+                                  : OA_INVALID_ARGUMENT;
     CHECK(oa_arena_rollback(am->arena, cp) == expected);
 
     if (expected == OA_OK) {
@@ -248,7 +248,7 @@ static void arena_rollback_op(struct arena_model *am, oa_arena *foreign,
 /* ------------------------------------------------------------------ */
 
 struct pool_model {
-    oa_pool *pool;
+    struct oa_pool *pool;
     size_t block_size;
     size_t block_count;
     size_t alignment;
@@ -286,11 +286,11 @@ static void pool_recreate(struct pool_model *pm, uint32_t *rs)
 
 static void pool_alloc_op(struct pool_model *pm)
 {
-    oa_status expected =
+    enum oa_status expected =
         (pm->live_count == pm->block_count) ? OA_EXHAUSTED : OA_OK;
     unsigned char sentinel = 0;
     void *out = &sentinel;
-    oa_status status = oa_pool_alloc(pm->pool, &out);
+    enum oa_status status = oa_pool_alloc(pm->pool, &out);
     CHECK(status == expected);
     if (status != OA_OK) {
         CHECK(out == &sentinel);
@@ -346,7 +346,7 @@ static void pool_free_op(struct pool_model *pm, void *foreign_ptr, uint32_t *rs)
     }
 
     size_t index = pool_find(pm, ptr);
-    oa_status expected = (index == SIZE_MAX) ? OA_INVALID_FREE : OA_OK;
+    enum oa_status expected = (index == SIZE_MAX) ? OA_INVALID_FREE : OA_OK;
     CHECK(oa_pool_free(pm->pool, ptr) == expected);
 
     if (expected == OA_OK) {
@@ -415,12 +415,12 @@ int main(int argc, char **argv)
 
     /* A pool that stays alive for the whole run; its blocks are foreign to
      * the main pool and must always be rejected by oa_pool_free. */
-    oa_pool *foreign_pool = NULL;
+    struct oa_pool *foreign_pool = NULL;
     CHECK(oa_pool_create(16, 8, 16, NULL, &foreign_pool) == OA_OK);
     void *foreign_ptr = NULL;
     CHECK(oa_pool_alloc(foreign_pool, &foreign_ptr) == OA_OK);
 
-    oa_arena *foreign_arena = NULL;
+    struct oa_arena *foreign_arena = NULL;
     CHECK(oa_arena_create(64, NULL, &foreign_arena) == OA_OK);
 
     struct arena_model am;

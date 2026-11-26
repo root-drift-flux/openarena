@@ -74,19 +74,19 @@ struct span {
 };
 
 struct arena_state {
-    oa_arena *arena;
+    struct oa_arena *arena;
     int is_fixed;
     uintptr_t base;
     size_t capacity;
     size_t offset;
     struct span spans[FUZZ_MAX_SPANS];
     size_t span_count;
-    oa_arena_checkpoint cps[FUZZ_MAX_CHECKPOINTS];
+    struct oa_arena_checkpoint cps[FUZZ_MAX_CHECKPOINTS];
     size_t cp_count;
 };
 
 struct pool_state {
-    oa_pool *pool;
+    struct oa_pool *pool;
     size_t block_size;
     size_t block_count;
     size_t alignment;
@@ -101,8 +101,8 @@ struct fuzz_state {
     struct cursor c;
     struct arena_state am;
     struct pool_state pm;
-    oa_arena *foreign_arena;
-    oa_pool *foreign_pool;
+    struct oa_arena *foreign_arena;
+    struct oa_pool *foreign_pool;
     void *foreign_block;
 };
 
@@ -152,7 +152,7 @@ static void arena_alloc_op(struct arena_state *a, size_t size, size_t alignment)
 
     unsigned char sentinel = 0;
     void *out = &sentinel;
-    oa_status expected;
+    enum oa_status expected;
     size_t padding = 0;
     if (size == 0) {
         expected = OA_INVALID_ARGUMENT;
@@ -166,7 +166,7 @@ static void arena_alloc_op(struct arena_state *a, size_t size, size_t alignment)
                        : OA_OK;
     }
 
-    oa_status status = oa_arena_alloc(a->arena, size, alignment, &out);
+    enum oa_status status = oa_arena_alloc(a->arena, size, alignment, &out);
     FUZZ_CHECK(status == expected);
     if (status != OA_OK) {
         FUZZ_CHECK(out == &sentinel);
@@ -193,7 +193,7 @@ static void arena_alloc_op(struct arena_state *a, size_t size, size_t alignment)
 
 static void arena_checkpoint_op(struct arena_state *a)
 {
-    oa_arena_checkpoint cp;
+    struct oa_arena_checkpoint cp;
     FUZZ_CHECK(oa_arena_checkpoint_save(a->arena, &cp) == OA_OK);
     FUZZ_CHECK(cp.offset == a->offset && cp.owner == a->arena);
     if (a->cp_count < FUZZ_MAX_CHECKPOINTS) {
@@ -201,10 +201,10 @@ static void arena_checkpoint_op(struct arena_state *a)
     }
 }
 
-static void arena_rollback_op(struct arena_state *a, oa_arena *foreign,
+static void arena_rollback_op(struct arena_state *a, struct oa_arena *foreign,
                               struct cursor *c)
 {
-    oa_arena_checkpoint cp;
+    struct oa_arena_checkpoint cp;
     unsigned sel = take(c) % 4;
     if (sel == 0 && a->cp_count > 0) {
         cp = a->cps[take(c) % a->cp_count];
@@ -218,9 +218,9 @@ static void arena_rollback_op(struct arena_state *a, oa_arena *foreign,
         cp.owner = a->arena;
     }
 
-    oa_status expected = (cp.owner == a->arena && cp.offset <= a->offset)
-                             ? OA_OK
-                             : OA_INVALID_ARGUMENT;
+    enum oa_status expected = (cp.owner == a->arena && cp.offset <= a->offset)
+                                  ? OA_OK
+                                  : OA_INVALID_ARGUMENT;
     FUZZ_CHECK(oa_arena_rollback(a->arena, cp) == expected);
     if (expected == OA_OK) {
         a->offset = cp.offset;
@@ -258,7 +258,7 @@ static void pool_make(struct pool_state *p, struct cursor *c)
     size_t block_count = take(c) % 9;
     size_t alignment = align_table[take(c) % 12];
 
-    oa_status expected;
+    enum oa_status expected;
     if (block_size == 0 || block_count == 0) {
         expected = OA_INVALID_ARGUMENT;
     } else if (!alignment_supported(alignment)) {
@@ -267,7 +267,7 @@ static void pool_make(struct pool_state *p, struct cursor *c)
         expected = OA_OK;
     }
 
-    oa_pool *out = NULL;
+    struct oa_pool *out = NULL;
     FUZZ_CHECK(oa_pool_create(block_size, block_count, alignment, NULL, &out) ==
                expected);
     if (expected != OA_OK) {
@@ -284,11 +284,11 @@ static void pool_make(struct pool_state *p, struct cursor *c)
 
 static void pool_alloc_op(struct pool_state *p)
 {
-    oa_status expected =
+    enum oa_status expected =
         (p->live_count == p->block_count) ? OA_EXHAUSTED : OA_OK;
     unsigned char sentinel = 0;
     void *out = &sentinel;
-    oa_status status = oa_pool_alloc(p->pool, &out);
+    enum oa_status status = oa_pool_alloc(p->pool, &out);
     FUZZ_CHECK(status == expected);
     if (status != OA_OK) {
         FUZZ_CHECK(out == &sentinel);
@@ -340,7 +340,7 @@ static void pool_free_op(struct pool_state *p, void *foreign_block,
     }
 
     size_t index = pool_find(p, ptr);
-    oa_status expected = (index == SIZE_MAX) ? OA_INVALID_FREE : OA_OK;
+    enum oa_status expected = (index == SIZE_MAX) ? OA_INVALID_FREE : OA_OK;
     FUZZ_CHECK(oa_pool_free(p->pool, ptr) == expected);
     if (expected == OA_OK) {
         p->live[index] = p->live[p->live_count - 1];
@@ -420,26 +420,26 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
             arena_alloc_op(&s.am, 0, align_table[take(&s.c) % 12]);
             break;
         case 10: {
-            oa_arena *tmp = ((oa_arena *)&fuzz_marker[0]);
+            struct oa_arena *tmp = ((struct oa_arena *)&fuzz_marker[0]);
             FUZZ_CHECK(oa_arena_create_fixed(NULL, 16, NULL, &tmp) ==
                        OA_INVALID_ARGUMENT);
-            FUZZ_CHECK(tmp == ((oa_arena *)&fuzz_marker[0]));
+            FUZZ_CHECK(tmp == ((struct oa_arena *)&fuzz_marker[0]));
             FUZZ_CHECK(oa_arena_create_fixed(fuzz_storage, 0, NULL, &tmp) ==
                        OA_INVALID_ARGUMENT);
-            FUZZ_CHECK(tmp == ((oa_arena *)&fuzz_marker[0]));
+            FUZZ_CHECK(tmp == ((struct oa_arena *)&fuzz_marker[0]));
             break;
         }
         case 11: {
             size_t alignment = align_table[take(&s.c) % 12];
-            oa_pool *tmp = ((oa_pool *)&fuzz_marker[0]);
-            oa_status status = oa_pool_create(
+            struct oa_pool *tmp = ((struct oa_pool *)&fuzz_marker[0]);
+            enum oa_status status = oa_pool_create(
                 1 + take(&s.c) % 8, 1 + take(&s.c) % 4, alignment, NULL, &tmp);
             if (alignment_supported(alignment)) {
                 FUZZ_CHECK(status == OA_OK);
                 oa_pool_destroy(tmp);
             } else {
                 FUZZ_CHECK(status == OA_ALIGNMENT_INVALID);
-                FUZZ_CHECK(tmp == ((oa_pool *)&fuzz_marker[0]));
+                FUZZ_CHECK(tmp == ((struct oa_pool *)&fuzz_marker[0]));
             }
             break;
         }

@@ -38,32 +38,32 @@ synchronization if an arena or pool is shared between threads.
 Header: `openarena.h`. All public names use the `oa_` prefix.
 
 ```c
-typedef struct {
+struct oa_allocator {
     void *(*alloc)(void *context, size_t size);
     void (*free)(void *context, void *ptr);
     void *context;
-} oa_allocator;
+};
 
-typedef struct {
-    oa_allocator allocator;
-} oa_options;
+struct oa_options {
+    struct oa_allocator allocator;
+};
 
-typedef enum {
+enum oa_status {
     OA_OK = 0,
     OA_INVALID_ARGUMENT = -1,
     OA_OUT_OF_MEMORY = -2,
     OA_ALIGNMENT_INVALID = -3,
     OA_INVALID_FREE = -4,
     OA_EXHAUSTED = -5
-} oa_status;
+};
 
-typedef struct oa_arena oa_arena;
-typedef struct oa_pool oa_pool;
+struct oa_arena;
+struct oa_pool;
 
-typedef struct {
+struct oa_arena_checkpoint {
     size_t offset;
-    const oa_arena *owner;
-} oa_arena_checkpoint;
+    const struct oa_arena *owner;
+};
 ```
 
 ### Status values
@@ -77,7 +77,7 @@ typedef struct {
 | `OA_INVALID_FREE` | Pool pointer is `NULL`, not a block start, foreign, or already free |
 | `OA_EXHAUSTED` | A fixed-capacity arena or pool has no room |
 
-`const char *oa_status_string(oa_status status)` returns a stable static
+`const char *oa_status_string(enum oa_status status)` returns a stable static
 string, or `"unknown status"` for values outside the enumeration.
 
 ### Arena functions
@@ -123,12 +123,12 @@ machine:
 
 int main(void)
 {
-    oa_arena *arena = NULL;
-    oa_pool *pool = NULL;
+    struct oa_arena *arena = NULL;
+    struct oa_pool *pool = NULL;
     void *scratch = NULL;
     void *block = NULL;
-    oa_arena_checkpoint mark;
-    oa_status status;
+    struct oa_arena_checkpoint mark;
+    enum oa_status status;
 
     status = oa_arena_create(4096, NULL, &arena);
     if (status != OA_OK) {

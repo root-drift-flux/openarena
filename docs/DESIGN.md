@@ -18,8 +18,8 @@ code maintains, and the failure behavior.
 
 ## Allocator options
 
-`oa_options` holds one `oa_allocator`: an `alloc(context, size)` callback, a
-`free(context, ptr)` callback, and a `context` pointer. `resolve_allocator`
+`struct oa_options` holds one `struct oa_allocator`: an `alloc(context, size)`
+callback, a `free(context, ptr)` callback, and a `context` pointer. `resolve_allocator`
 replaces a `NULL` callback with `malloc` or `free`. The resolved pair is copied
 into the object, so the options object does not need to outlive the create call.
 The callback context must stay valid until the object is destroyed, because
@@ -33,7 +33,7 @@ The library never calls `free` with `NULL`.
 
 ```c
 struct oa_arena {
-    oa_allocator allocator;
+    struct oa_allocator allocator;
     unsigned char *buffer;      /* first usable byte, aligned for owned arenas */
     unsigned char *raw_buffer;  /* allocation to free, NULL for fixed arenas */
     size_t capacity;
@@ -111,7 +111,7 @@ is a no-op.
 
 ```c
 struct oa_pool {
-    oa_allocator allocator;
+    struct oa_allocator allocator;
     unsigned char *storage;     /* aligned start of block 0 */
     unsigned char *raw_storage; /* allocation to free */
     unsigned char *occupied;    /* one byte per block: 1 if allocated */
