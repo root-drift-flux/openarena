@@ -132,7 +132,7 @@ because `storage_bytes` is a multiple of a power-of-two alignment.
 ### Installed-package consumers
 
 `tests/package/` builds a C11 consumer and a C++11 consumer against an installed
-prefix through `find_package(openarena CONFIG REQUIRED)`. Both consumers run
+prefix through `find_package(openarena 2.0 CONFIG REQUIRED)`. Both consumers run
 arena and pool calls and check their results. The CI job installs the library
 first.
 

@@ -211,7 +211,7 @@ install provides `openarena.h`, the static library, and
 Consumers:
 
 ```cmake
-find_package(openarena CONFIG REQUIRED)
+find_package(openarena 2.0 CONFIG REQUIRED)
 target_link_libraries(your_target PRIVATE openarena::openarena)
 ```
 
