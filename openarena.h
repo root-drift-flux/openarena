@@ -72,8 +72,9 @@ enum oa_status oa_arena_create(size_t capacity,
 
 /*
  * Creates an arena over a caller-provided buffer of capacity bytes.
- * buffer must be non-NULL and capacity must be nonzero. Only the arena
- * control block is allocated through options. The caller must keep buffer
+ * buffer must be non-NULL, capacity must be nonzero, and buffer + capacity
+ * must not wrap the address space. Only the arena control block is
+ * allocated through options. The caller must keep buffer
  * alive and unmodified until oa_arena_destroy; the buffer is never freed by
  * the library. Alignment padding is computed from the actual buffer address
  * and counts against capacity, so any buffer address is supported. On

@@ -171,6 +171,16 @@ enum oa_status oa_arena_create_fixed(void *buffer, size_t capacity,
         return OA_INVALID_ARGUMENT;
     }
 
+    /*
+     * Reject a range whose end would wrap past the top of the address
+     * space. Otherwise buffer + offset wraps and alloc hands out
+     * pointers below buffer.
+     */
+    uintptr_t top = (uintptr_t)buffer;
+    if ((uintptr_t)capacity > UINTPTR_MAX - top) {
+        return OA_INVALID_ARGUMENT;
+    }
+
     struct oa_allocator allocator = resolve_allocator(options);
     struct oa_arena *arena = allocator.alloc(allocator.context, sizeof(*arena));
     if (arena == NULL) {
