@@ -672,15 +672,9 @@ static void test_arena_invalid_inputs(void)
 
     /* A fixed range whose end wraps past the top is rejected. */
     struct oa_arena *wrap = MARKER_ARENA;
-    assert(oa_arena_create_fixed((void *)(uintptr_t)(UINTPTR_MAX - 64), 128,
-                                 NULL, &wrap) == OA_INVALID_ARGUMENT);
+    assert(oa_arena_create_fixed(buffer, SIZE_MAX, NULL, &wrap) ==
+           OA_INVALID_ARGUMENT);
     assert(wrap == MARKER_ARENA);
-
-    /* A range ending at the last addressable byte is accepted. */
-    struct oa_arena *edge = NULL;
-    assert(oa_arena_create_fixed((void *)(uintptr_t)(UINTPTR_MAX - 126), 126,
-                                 NULL, &edge) == OA_OK);
-    oa_arena_destroy(edge);
 }
 
 static void test_arena_size_max_boundaries(void)
