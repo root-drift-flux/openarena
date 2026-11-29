@@ -19,9 +19,11 @@ code maintains, and the failure behavior.
 ## Allocator options
 
 `struct oa_options` holds one `struct oa_allocator`: an `alloc(context, size)`
-callback, a `free(context, ptr)` callback, and a `context` pointer. `resolve_allocator`
-replaces a `NULL` callback with `malloc` or `free`. The resolved pair is copied
-into the object, so the options object does not need to outlive the create call.
+callback, a `free(context, ptr)` callback, and a `context` pointer.
+`resolve_allocator` rejects options where exactly one callback is `NULL` with
+`OA_INVALID_ARGUMENT`, before any allocation. When both are `NULL` it
+substitutes `malloc` and `free`. The resolved pair is copied into the
+object, so the options object does not need to outlive the create call.
 The callback context must stay valid until the object is destroyed, because
 destroy calls the stored free callback.
 
@@ -190,11 +192,11 @@ and the control block, using the stored allocator. Destroying `NULL` is a no-op.
 
 | Operation | Failure | State after failure |
 | --- | --- | --- |
-| `oa_arena_create` | Allocator returns `NULL` or capacity overflows | Output pointer unchanged, no partial objects |
-| `oa_arena_create_fixed` | Allocator returns `NULL` or buffer + capacity wraps the address space | Output pointer unchanged |
+| `oa_arena_create` | Allocator returns `NULL`, capacity overflows, or exactly one callback is `NULL` | Output pointer unchanged, no partial objects |
+| `oa_arena_create_fixed` | Allocator returns `NULL`, buffer + capacity wraps the address space, or exactly one callback is `NULL` | Output pointer unchanged |
 | `oa_arena_alloc` | Exhausted, invalid size or alignment | Offset and output pointer unchanged |
 | `oa_arena_rollback` | Wrong owner or future offset | Offset unchanged |
-| `oa_pool_create` | Overflow or allocator failure | Output pointer unchanged, no partial objects |
+| `oa_pool_create` | Overflow, allocator failure, or exactly one callback is `NULL` | Output pointer unchanged, no partial objects |
 | `oa_pool_alloc` | Exhausted | Output pointer unchanged |
 | `oa_pool_free` | Invalid, foreign, interior, or double free | Pool unchanged |
 

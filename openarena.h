@@ -9,7 +9,9 @@ extern "C" {
 
 /*
  * Allocator callbacks used for every allocation made by the library.
- * A NULL alloc callback uses malloc and a NULL free callback uses free.
+ * Both callbacks must be set, or both must be NULL; a NULL pair selects
+ * malloc and free. Supplying exactly one callback is rejected with
+ * OA_INVALID_ARGUMENT by the create functions, before any allocation.
  * The context pointer is passed to the callbacks unchanged. The callback
  * pair and context must stay valid for the lifetime of any object created
  * with them. The library never calls free with a NULL pointer.
@@ -22,7 +24,9 @@ struct oa_allocator {
 
 /*
  * Options copied by create functions. Passing NULL options selects the
- * default malloc/free allocator. No pointer to the options object is kept.
+ * default malloc/free allocator, as does an allocator pair with both
+ * callbacks NULL. See struct oa_allocator for the pair rule. No pointer
+ * to the options object is kept.
  */
 struct oa_options {
     struct oa_allocator allocator;
@@ -64,7 +68,7 @@ const char *oa_status_string(enum oa_status status);
  * capacity must be nonzero. The control block and an aligned backing buffer
  * are allocated through options. On failure OA_OUT_OF_MEMORY is returned and
  * *out_arena is not modified. OA_INVALID_ARGUMENT is returned when out_arena
- * is NULL or capacity is zero.
+ * is NULL, capacity is zero, or exactly one allocator callback is NULL.
  */
 enum oa_status oa_arena_create(size_t capacity,
                                const struct oa_options *options,
@@ -73,12 +77,12 @@ enum oa_status oa_arena_create(size_t capacity,
 /*
  * Creates an arena over a caller-provided buffer of capacity bytes.
  * buffer must be non-NULL, capacity must be nonzero, and buffer + capacity
- * must not wrap the address space. Only the arena control block is
- * allocated through options. The caller must keep buffer
- * alive and unmodified until oa_arena_destroy; the buffer is never freed by
- * the library. Alignment padding is computed from the actual buffer address
- * and counts against capacity, so any buffer address is supported. On
- * failure *out_arena is not modified.
+ * must not wrap the address space. The allocator pair must be both set or
+ * both NULL. Only the arena control block is allocated through options. The
+ * caller must keep buffer alive and unmodified until oa_arena_destroy; the
+ * buffer is never freed by the library. Alignment padding is computed from
+ * the actual buffer address and counts against capacity, so any buffer
+ * address is supported. On failure *out_arena is not modified.
  */
 enum oa_status oa_arena_create_fixed(void *buffer, size_t capacity,
                                      const struct oa_options *options,
@@ -131,7 +135,8 @@ size_t oa_arena_bytes_remaining(const struct oa_arena *arena);
  * nonzero; alignment must be a power of two up to 256. The internal stride
  * is block_size rounded up to a multiple of alignment. Storage and metadata
  * are allocated through options. Returns OA_INVALID_ARGUMENT for NULL
- * required arguments or zero block_size/block_count, OA_ALIGNMENT_INVALID
+ * required arguments, zero block_size/block_count, or exactly one
+ * allocator callback being NULL, OA_ALIGNMENT_INVALID
  * for invalid alignment, and OA_OUT_OF_MEMORY for arithmetic overflow or
  * allocation failure. On failure *out_pool is not modified.
  */

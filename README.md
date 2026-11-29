@@ -104,8 +104,9 @@ string, or `"unknown status"` for values outside the enumeration.
 | `oa_pool_reset(pool)` | Marks every block free without zeroing memory |
 | `oa_pool_block_size`, `oa_pool_capacity`, `oa_pool_in_use`, `oa_pool_available` | Accounting getters, 0 for `NULL` |
 
-Allocator options: passing `NULL` options uses `malloc` and `free`. A `NULL`
-`alloc` or `free` callback selects the corresponding default. The options
+Allocator options: passing `NULL` options uses `malloc` and `free`, as does
+an allocator pair with both callbacks `NULL`. Supplying exactly one callback
+is rejected with `OA_INVALID_ARGUMENT` before any allocation. The options
 object is copied, so no pointer to it is retained.
 
 See the header comments for the full contract of each function.

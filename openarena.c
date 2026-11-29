@@ -63,7 +63,14 @@ static void default_free(void *context, void *ptr)
     free(ptr);
 }
 
-static struct oa_allocator resolve_allocator(const struct oa_options *options)
+/*
+ * Resolves options into a callback pair. NULL options, or a pair with both
+ * callbacks NULL, selects malloc and free. Exactly one NULL callback is
+ * rejected, because pairing one callback with the other default would free
+ * through the wrong allocator. No allocation happens here.
+ */
+static enum oa_status resolve_allocator(const struct oa_options *options,
+                                        struct oa_allocator *out_allocator)
 {
     struct oa_allocator allocator;
 
@@ -71,17 +78,19 @@ static struct oa_allocator resolve_allocator(const struct oa_options *options)
         allocator.alloc = default_alloc;
         allocator.free = default_free;
         allocator.context = NULL;
-        return allocator;
+    } else {
+        allocator = options->allocator;
+        if ((allocator.alloc == NULL) != (allocator.free == NULL)) {
+            return OA_INVALID_ARGUMENT;
+        }
+        if (allocator.alloc == NULL) {
+            allocator.alloc = default_alloc;
+            allocator.free = default_free;
+        }
     }
 
-    allocator = options->allocator;
-    if (allocator.alloc == NULL) {
-        allocator.alloc = default_alloc;
-    }
-    if (allocator.free == NULL) {
-        allocator.free = default_free;
-    }
-    return allocator;
+    *out_allocator = allocator;
+    return OA_OK;
 }
 
 static enum oa_status validate_alignment(size_t alignment)
@@ -141,7 +150,12 @@ enum oa_status oa_arena_create(size_t capacity,
         return OA_OUT_OF_MEMORY;
     }
 
-    struct oa_allocator allocator = resolve_allocator(options);
+    struct oa_allocator allocator;
+    enum oa_status status = resolve_allocator(options, &allocator);
+    if (status != OA_OK) {
+        return status;
+    }
+
     struct oa_arena *arena = allocator.alloc(allocator.context, sizeof(*arena));
     if (arena == NULL) {
         return OA_OUT_OF_MEMORY;
@@ -181,7 +195,12 @@ enum oa_status oa_arena_create_fixed(void *buffer, size_t capacity,
         return OA_INVALID_ARGUMENT;
     }
 
-    struct oa_allocator allocator = resolve_allocator(options);
+    struct oa_allocator allocator;
+    enum oa_status status = resolve_allocator(options, &allocator);
+    if (status != OA_OK) {
+        return status;
+    }
+
     struct oa_arena *arena = allocator.alloc(allocator.context, sizeof(*arena));
     if (arena == NULL) {
         return OA_OUT_OF_MEMORY;
@@ -312,7 +331,12 @@ enum oa_status oa_pool_create(size_t block_size, size_t block_count,
         return OA_OUT_OF_MEMORY;
     }
 
-    struct oa_allocator allocator = resolve_allocator(options);
+    struct oa_allocator allocator;
+    status = resolve_allocator(options, &allocator);
+    if (status != OA_OK) {
+        return status;
+    }
+
     struct oa_pool *pool = allocator.alloc(allocator.context, sizeof(*pool));
     if (pool == NULL) {
         return OA_OUT_OF_MEMORY;

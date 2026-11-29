@@ -17,7 +17,8 @@ active in Release builds. The tests cover:
 - Argument handling: `NULL` handles, `NULL` output pointers, zero sizes, and
   invalid alignments (0, 3, 5, 6, 7, 12, 255, 257, 512, 1024, `SIZE_MAX`)
 - Owned and fixed arena creation, custom allocators, copied options, and
-  fallback to `malloc`/`free` when a callback is `NULL`
+  the allocator pair rule: both callbacks `NULL` selects `malloc`/`free`,
+  exactly one `NULL` is rejected by every create function
 - Every power-of-two alignment from 1 through 256 for arena and pool,
   including odd current offsets, exact fit, one byte short, and padding
   exhaustion

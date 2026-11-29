@@ -407,39 +407,80 @@ static void test_arena_null_allocator_everywhere(void)
     assert(always_null_nonnull_free_seen == 0);
 }
 
-static void test_arena_fallback_default_callbacks(void)
+/*
+ * The allocator callbacks must be a matching pair: both NULL selects
+ * malloc and free, both set uses the custom pair, and exactly one NULL is
+ * rejected by every create function before any allocation.
+ */
+static void test_allocator_pair_contract(void)
 {
+    unsigned char buffer[64];
+    struct oa_arena *arena = MARKER_ARENA;
+    struct oa_pool *pool = MARKER_POOL;
     struct oa_options options;
 
-    /* Custom alloc with a NULL free callback must use free for cleanup. */
+    /* Alloc without free is rejected before any allocation. */
     fallback_reset();
     options.allocator.alloc = fallback_alloc;
     options.allocator.free = NULL;
     options.allocator.context = NULL;
-
-    unsigned char buffer[32];
-    struct oa_arena *arena = NULL;
+    assert(oa_arena_create(64, &options, &arena) == OA_INVALID_ARGUMENT);
+    assert(arena == MARKER_ARENA);
     assert(oa_arena_create_fixed(buffer, sizeof(buffer), &options, &arena) ==
-           OA_OK);
-    assert(fallback_alloc_calls == 1);
-    assert(fallback_free_calls == 0);
-    oa_arena_destroy(arena);
-    assert(fallback_free_calls == 0);
-    assert(fallback_null_free_seen == 0);
+           OA_INVALID_ARGUMENT);
+    assert(arena == MARKER_ARENA);
+    assert(oa_pool_create(16, 2, 8, &options, &pool) == OA_INVALID_ARGUMENT);
+    assert(pool == MARKER_POOL);
+    assert(fallback_alloc_calls == 0);
 
-    /* Custom free callback with a NULL alloc callback must see malloc data. */
-    fallback_reset();
+    /* Free without alloc is rejected before any allocation. */
     options.allocator.alloc = NULL;
     options.allocator.free = fallback_free;
-    options.allocator.context = NULL;
-
-    arena = NULL;
+    assert(oa_arena_create(64, &options, &arena) == OA_INVALID_ARGUMENT);
+    assert(arena == MARKER_ARENA);
     assert(oa_arena_create_fixed(buffer, sizeof(buffer), &options, &arena) ==
-           OA_OK);
+           OA_INVALID_ARGUMENT);
+    assert(arena == MARKER_ARENA);
+    assert(oa_pool_create(16, 2, 8, &options, &pool) == OA_INVALID_ARGUMENT);
+    assert(pool == MARKER_POOL);
     assert(fallback_alloc_calls == 0);
     assert(fallback_free_calls == 0);
+
+    /* Both callbacks NULL selects the default malloc/free pair. */
+    options.allocator.alloc = NULL;
+    options.allocator.free = NULL;
+    options.allocator.context = NULL;
+    fallback_reset();
+    arena = NULL;
+    assert(oa_arena_create(64, &options, &arena) == OA_OK);
+    assert(fallback_alloc_calls == 0);
+    void *ptr = NULL;
+    assert(oa_arena_alloc(arena, 8, 8, &ptr) == OA_OK);
     oa_arena_destroy(arena);
-    assert(fallback_free_calls == 1);
+
+    pool = NULL;
+    assert(oa_pool_create(16, 2, 8, &options, &pool) == OA_OK);
+    assert(fallback_alloc_calls == 0);
+    oa_pool_destroy(pool);
+    assert(fallback_free_calls == 0);
+
+    /* Both callbacks set uses the custom pair. */
+    fallback_reset();
+    options.allocator.alloc = fallback_alloc;
+    options.allocator.free = fallback_free;
+    options.allocator.context = NULL;
+    arena = NULL;
+    assert(oa_arena_create(64, &options, &arena) == OA_OK);
+    assert(fallback_alloc_calls == 2);
+    oa_arena_destroy(arena);
+    assert(fallback_free_calls == 2);
+    assert(fallback_null_free_seen == 0);
+
+    pool = NULL;
+    assert(oa_pool_create(16, 2, 8, &options, &pool) == OA_OK);
+    assert(fallback_alloc_calls == 6);
+    oa_pool_destroy(pool);
+    assert(fallback_free_calls == 6);
     assert(fallback_null_free_seen == 0);
 }
 
@@ -1757,7 +1798,7 @@ int main(int argc, char **argv)
     test_arena_create_allocation_failure_sweep();
     test_arena_fixed_allocation_failure_sweep();
     test_arena_null_allocator_everywhere();
-    test_arena_fallback_default_callbacks();
+    test_allocator_pair_contract();
     test_arena_operations_never_allocate();
     test_arena_alignment_owned();
     test_arena_alignment_fixed();
