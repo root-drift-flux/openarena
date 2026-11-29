@@ -1,3 +1,6 @@
+# The insecureAPI.DeprecatedOrUnsafeBufferHandling exclusion in Checks is
+# kept because the Annex K replacements (memset_s, fprintf_s) do not exist
+# on glibc, musl or macOS.
 Checks: >
   clang-diagnostic-*,
   clang-analyzer-*,
