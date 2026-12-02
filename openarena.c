@@ -119,6 +119,22 @@ static unsigned char *align_pointer(unsigned char *raw, size_t alignment)
     return raw + alignment_padding(raw, alignment);
 }
 
+/*
+ * Fills an arena control block. buffer is the usable start of the range;
+ * raw_buffer is the allocation to free on destroy, or NULL for fixed
+ * arenas, which never free the caller's buffer.
+ */
+static void arena_init(struct oa_arena *arena, struct oa_allocator allocator,
+                       unsigned char *buffer, unsigned char *raw_buffer,
+                       size_t capacity)
+{
+    arena->allocator = allocator;
+    arena->buffer = buffer;
+    arena->raw_buffer = raw_buffer;
+    arena->capacity = capacity;
+    arena->offset = 0;
+}
+
 const char *oa_status_string(enum oa_status status)
 {
     switch (status) {
@@ -168,11 +184,8 @@ enum oa_status oa_arena_create(size_t capacity,
         return OA_OUT_OF_MEMORY;
     }
 
-    arena->allocator = allocator;
-    arena->raw_buffer = raw;
-    arena->buffer = align_pointer(raw, OA_MAX_ALIGNMENT);
-    arena->capacity = capacity;
-    arena->offset = 0;
+    arena_init(arena, allocator, align_pointer(raw, OA_MAX_ALIGNMENT), raw,
+               capacity);
     *out_arena = arena;
     return OA_OK;
 }
@@ -206,11 +219,7 @@ enum oa_status oa_arena_create_fixed(void *buffer, size_t capacity,
         return OA_OUT_OF_MEMORY;
     }
 
-    arena->allocator = allocator;
-    arena->buffer = (unsigned char *)buffer;
-    arena->raw_buffer = NULL;
-    arena->capacity = capacity;
-    arena->offset = 0;
+    arena_init(arena, allocator, buffer, NULL, capacity);
     *out_arena = arena;
     return OA_OK;
 }
