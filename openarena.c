@@ -344,17 +344,14 @@ enum oa_status oa_pool_create(size_t block_size, size_t block_count,
 
     unsigned char *occupied = allocator.alloc(allocator.context, block_count);
     if (occupied == NULL) {
-        allocator.free(allocator.context, pool);
-        return OA_OUT_OF_MEMORY;
+        goto err_pool;
     }
     memset(occupied, 0, block_count);
 
     size_t *free_stack =
         allocator.alloc(allocator.context, block_count * sizeof(*free_stack));
     if (free_stack == NULL) {
-        allocator.free(allocator.context, occupied);
-        allocator.free(allocator.context, pool);
-        return OA_OUT_OF_MEMORY;
+        goto err_occupied;
     }
     for (size_t i = 0; i < block_count; i++) {
         free_stack[i] = block_count - 1 - i;
@@ -363,15 +360,11 @@ enum oa_status oa_pool_create(size_t block_size, size_t block_count,
     unsigned char *raw =
         allocator.alloc(allocator.context, storage_bytes + (alignment - 1));
     if (raw == NULL) {
-        allocator.free(allocator.context, free_stack);
-        allocator.free(allocator.context, occupied);
-        allocator.free(allocator.context, pool);
-        return OA_OUT_OF_MEMORY;
+        goto err_free_stack;
     }
-    unsigned char *storage = align_pointer(raw, alignment);
 
     pool->allocator = allocator;
-    pool->storage = storage;
+    pool->storage = align_pointer(raw, alignment);
     pool->raw_storage = raw;
     pool->occupied = occupied;
     pool->free_stack = free_stack;
@@ -383,6 +376,14 @@ enum oa_status oa_pool_create(size_t block_size, size_t block_count,
     pool->free_count = block_count;
     *out_pool = pool;
     return OA_OK;
+
+err_free_stack:
+    allocator.free(allocator.context, free_stack);
+err_occupied:
+    allocator.free(allocator.context, occupied);
+err_pool:
+    allocator.free(allocator.context, pool);
+    return OA_OUT_OF_MEMORY;
 }
 
 void oa_pool_destroy(struct oa_pool *pool)
