@@ -110,9 +110,9 @@ static size_t alignment_padding(const void *address, size_t alignment)
 }
 
 /*
- * Advances raw to the next multiple of alignment using pointer arithmetic.
- * The padding is below alignment, so callers must reserve alignment - 1
- * extra bytes after raw.
+ * Returns raw advanced to the next alignment boundary. The padding is
+ * always below alignment, so the allocation covering raw must reserve
+ * alignment - 1 extra bytes for it.
  */
 static unsigned char *align_pointer(unsigned char *raw, size_t alignment)
 {
