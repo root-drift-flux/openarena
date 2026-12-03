@@ -5,7 +5,7 @@
 
 #ifdef __cplusplus
 extern "C" {
-#endif
+#endif /* __cplusplus */
 
 /*
  * Allocator callbacks used for every allocation made by the library.
@@ -178,6 +178,6 @@ size_t oa_pool_available(const struct oa_pool *pool);
 
 #ifdef __cplusplus
 }
-#endif
+#endif /* __cplusplus */
 
-#endif
+#endif /* OPENARENA_H */
