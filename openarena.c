@@ -443,7 +443,7 @@ enum oa_status oa_pool_free(struct oa_pool *pool, void *ptr)
         return OA_INVALID_FREE;
     }
     uintptr_t index = offset / pool->stride;
-    if (index >= (uintptr_t)pool->block_count) {
+    if (index >= pool->block_count) {
         return OA_INVALID_FREE;
     }
     if (pool->occupied[index] == 0) {
@@ -452,7 +452,7 @@ enum oa_status oa_pool_free(struct oa_pool *pool, void *ptr)
 
     pool->occupied[index] = 0;
     pool->in_use--;
-    pool->free_stack[pool->free_count++] = (size_t)index;
+    pool->free_stack[pool->free_count++] = index;
     return OA_OK;
 }
 
