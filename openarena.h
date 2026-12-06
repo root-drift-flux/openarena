@@ -58,8 +58,8 @@ struct oa_arena_checkpoint {
 };
 
 /*
- * Returns a stable static string for each status value and
- * "unknown status" for values outside the enum oa_status enumeration.
+ * Returns a stable static string for each status value, or
+ * "unknown status" for a value not listed in enum oa_status.
  */
 const char *oa_status_string(enum oa_status status);
 
