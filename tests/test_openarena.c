@@ -689,7 +689,6 @@ static void test_arena_invalid_inputs(void)
            OA_OK);
 
     void *sentinel = (void *)&sentinel;
-    (void)sentinel;
 
     for (size_t i = 0; i < INVALID_ALIGNMENT_COUNT; i++) {
         void *out = (void *)&sentinel;
@@ -721,7 +720,6 @@ static void test_arena_invalid_inputs(void)
 static void test_arena_size_max_boundaries(void)
 {
     void *sentinel = (void *)&sentinel;
-    (void)sentinel;
 
     /* Owned creation with unusable capacities never reaches the allocator. */
     struct tracking_allocator t;
@@ -1056,7 +1054,6 @@ static void test_pool_alignment_and_stride(void)
     };
 
     void *sentinel = (void *)&sentinel;
-    (void)sentinel;
 
     for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
         size_t block_size = cases[c].block_size;
@@ -1162,7 +1159,6 @@ static void test_pool_free_reuse_and_invalid_frees(void)
     assert(oa_pool_available(pool) == 0);
 
     void *sentinel = (void *)&sentinel;
-    (void)sentinel;
 
     /* Exhaustion leaves *out_ptr untouched. */
     void *extra = (void *)&sentinel;
