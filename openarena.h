@@ -17,9 +17,9 @@ extern "C" {
  * with them. The library never calls free with a NULL pointer.
  */
 struct oa_allocator {
-    void *(*alloc)(void *context, size_t size);
-    void (*free)(void *context, void *ptr);
-    void *context;
+	void *(*alloc)(void *context, size_t size);
+	void (*free)(void *context, void *ptr);
+	void *context;
 };
 
 /*
@@ -29,16 +29,16 @@ struct oa_allocator {
  * to the options object is kept.
  */
 struct oa_options {
-    struct oa_allocator allocator;
+	struct oa_allocator allocator;
 };
 
 enum oa_status {
-    OA_OK = 0,
-    OA_INVALID_ARGUMENT = -1,
-    OA_OUT_OF_MEMORY = -2,
-    OA_ALIGNMENT_INVALID = -3,
-    OA_INVALID_FREE = -4,
-    OA_EXHAUSTED = -5
+	OA_OK = 0,
+	OA_INVALID_ARGUMENT = -1,
+	OA_OUT_OF_MEMORY = -2,
+	OA_ALIGNMENT_INVALID = -3,
+	OA_INVALID_FREE = -4,
+	OA_EXHAUSTED = -5
 };
 
 /* Opaque bump arena. Not internally synchronized. */
@@ -53,8 +53,8 @@ struct oa_pool;
  * data and pass the checkpoint back unchanged.
  */
 struct oa_arena_checkpoint {
-    size_t offset;
-    const struct oa_arena *owner;
+	size_t offset;
+	const struct oa_arena *owner;
 };
 
 /*
@@ -71,8 +71,8 @@ const char *oa_status_string(enum oa_status status);
  * is NULL, capacity is zero, or exactly one allocator callback is NULL.
  */
 enum oa_status oa_arena_create(size_t capacity,
-                               const struct oa_options *options,
-                               struct oa_arena **out_arena);
+			       const struct oa_options *options,
+			       struct oa_arena **out_arena);
 
 /*
  * Creates an arena over a caller-provided buffer of capacity bytes.
@@ -84,9 +84,10 @@ enum oa_status oa_arena_create(size_t capacity,
  * the actual buffer address and counts against capacity, so any buffer
  * address is supported. On failure *out_arena is not modified.
  */
-enum oa_status oa_arena_create_fixed(void *buffer, size_t capacity,
-                                     const struct oa_options *options,
-                                     struct oa_arena **out_arena);
+enum oa_status oa_arena_create_fixed(void *buffer,
+				     size_t capacity,
+				     const struct oa_options *options,
+				     struct oa_arena **out_arena);
 
 /* Destroys an arena created by either create function. NULL is allowed. */
 void oa_arena_destroy(struct oa_arena *arena);
@@ -104,8 +105,10 @@ enum oa_status oa_arena_reset(struct oa_arena *arena);
  *   OA_EXHAUSTED when the arena does not have enough space
  * On failure the arena offset is unchanged and *out_ptr is not modified.
  */
-enum oa_status oa_arena_alloc(struct oa_arena *arena, size_t size,
-                              size_t alignment, void **out_ptr);
+enum oa_status oa_arena_alloc(struct oa_arena *arena,
+			      size_t size,
+			      size_t alignment,
+			      void **out_ptr);
 
 /*
  * Records the current offset and owning arena in *out_checkpoint.
@@ -113,7 +116,7 @@ enum oa_status oa_arena_alloc(struct oa_arena *arena, size_t size,
  */
 enum oa_status
 oa_arena_checkpoint_save(const struct oa_arena *arena,
-                         struct oa_arena_checkpoint *out_checkpoint);
+			 struct oa_arena_checkpoint *out_checkpoint);
 
 /*
  * Restores the arena offset to checkpoint.offset. The checkpoint must come
@@ -122,7 +125,7 @@ oa_arena_checkpoint_save(const struct oa_arena *arena,
  * rollback to the same checkpoint succeeds.
  */
 enum oa_status oa_arena_rollback(struct oa_arena *arena,
-                                 struct oa_arena_checkpoint checkpoint);
+				 struct oa_arena_checkpoint checkpoint);
 
 /* Return 0 when arena is NULL. */
 size_t oa_arena_capacity(const struct oa_arena *arena);
@@ -140,10 +143,11 @@ size_t oa_arena_bytes_remaining(const struct oa_arena *arena);
  * for invalid alignment, and OA_OUT_OF_MEMORY for arithmetic overflow or
  * allocation failure. On failure *out_pool is not modified.
  */
-enum oa_status oa_pool_create(size_t block_size, size_t block_count,
-                              size_t alignment,
-                              const struct oa_options *options,
-                              struct oa_pool **out_pool);
+enum oa_status oa_pool_create(size_t block_size,
+			      size_t block_count,
+			      size_t alignment,
+			      const struct oa_options *options,
+			      struct oa_pool **out_pool);
 
 /* Destroys a pool. NULL is allowed. */
 void oa_pool_destroy(struct oa_pool *pool);
