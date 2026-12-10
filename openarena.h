@@ -84,8 +84,7 @@ enum oa_status oa_arena_create(size_t capacity,
  * the actual buffer address and counts against capacity, so any buffer
  * address is supported. On failure *out_arena is not modified.
  */
-enum oa_status oa_arena_create_fixed(void *buffer,
-				     size_t capacity,
+enum oa_status oa_arena_create_fixed(void *buffer, size_t capacity,
 				     const struct oa_options *options,
 				     struct oa_arena **out_arena);
 
@@ -105,10 +104,8 @@ enum oa_status oa_arena_reset(struct oa_arena *arena);
  *   OA_EXHAUSTED when the arena does not have enough space
  * On failure the arena offset is unchanged and *out_ptr is not modified.
  */
-enum oa_status oa_arena_alloc(struct oa_arena *arena,
-			      size_t size,
-			      size_t alignment,
-			      void **out_ptr);
+enum oa_status oa_arena_alloc(struct oa_arena *arena, size_t size,
+			      size_t alignment, void **out_ptr);
 
 /*
  * Records the current offset and owning arena in *out_checkpoint.
@@ -143,8 +140,7 @@ size_t oa_arena_bytes_remaining(const struct oa_arena *arena);
  * for invalid alignment, and OA_OUT_OF_MEMORY for arithmetic overflow or
  * allocation failure. On failure *out_pool is not modified.
  */
-enum oa_status oa_pool_create(size_t block_size,
-			      size_t block_count,
+enum oa_status oa_pool_create(size_t block_size, size_t block_count,
 			      size_t alignment,
 			      const struct oa_options *options,
 			      struct oa_pool **out_pool);

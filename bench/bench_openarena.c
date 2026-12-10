@@ -86,8 +86,8 @@ static struct bench_result bench_arena(const struct scenario *s)
 		check_status(oa_arena_reset(arena));
 		for (unsigned i = 0; i < s->count; i++) {
 			void *ptr = NULL;
-			check_status(oa_arena_alloc(
-				arena, s->size, s->alignment, &ptr));
+			check_status(oa_arena_alloc(arena, s->size,
+						    s->alignment, &ptr));
 			checksum += touch(ptr, i);
 		}
 	}
@@ -213,12 +213,8 @@ int main(int argc, char **argv)
 	printf("optimization: %s\n", optimization_status());
 	printf("runs: %d (median)\n", runs);
 	printf("cycles per run: %u\n", CYCLES);
-	printf("%-26s %12s %14s %14s %12s\n",
-	       "benchmark",
-	       "median_ms",
-	       "operations",
-	       "ns_per_op",
-	       "checksum");
+	printf("%-26s %12s %14s %14s %12s\n", "benchmark", "median_ms",
+	       "operations", "ns_per_op", "checksum");
 
 	for (size_t b = 0; b < sizeof(scenarios) / sizeof(scenarios[0]); b++) {
 		double times[MAX_RUNS];
@@ -236,12 +232,8 @@ int main(int argc, char **argv)
 		double ns_per_op = operations == 0
 					   ? 0.0
 					   : median * 1e9 / (double)operations;
-		printf("%-26s %12.3f %14llu %14.2f %12llu\n",
-		       scenarios[b].name,
-		       median * 1000.0,
-		       operations,
-		       ns_per_op,
-		       checksum);
+		printf("%-26s %12.3f %14llu %14.2f %12llu\n", scenarios[b].name,
+		       median * 1000.0, operations, ns_per_op, checksum);
 	}
 
 	return 0;

@@ -24,18 +24,15 @@ static unsigned long stress_step;
 				"stress test failed (seed 0x%08" PRIx32 \
 				", step %lu): "                         \
 				"%s at %s:%d\n",                        \
-				stress_seed,                            \
-				stress_step,                            \
-				#condition,                             \
-				__FILE__,                               \
-				__LINE__);                              \
+				stress_seed, stress_step, #condition,   \
+				__FILE__, __LINE__);                    \
 			abort();                                        \
 		}                                                       \
 	} while (0)
 
 static const size_t valid_alignments[] = {1, 2, 4, 8, 16, 32, 64, 128, 256};
-static const size_t invalid_alignments[] = {
-	0, 3, 6, 12, 255, 257, 512, SIZE_MAX};
+static const size_t invalid_alignments[] = {0,	 3,   6,   12,
+					    255, 257, 512, SIZE_MAX};
 #define VALID_COUNT (sizeof(valid_alignments) / sizeof(valid_alignments[0]))
 #define INVALID_COUNT \
 	(sizeof(invalid_alignments) / sizeof(invalid_alignments[0]))
@@ -125,10 +122,8 @@ static void arena_replace(struct arena_model *am, uint32_t *rs)
 		size_t skew = rng_below(rs, 16);
 		am->is_fixed = 1;
 		am->base = (uintptr_t)(fixed_storage + skew);
-		CHECK(oa_arena_create_fixed(fixed_storage + skew,
-					    am->capacity,
-					    NULL,
-					    &am->arena) == OA_OK);
+		CHECK(oa_arena_create_fixed(fixed_storage + skew, am->capacity,
+					    NULL, &am->arena) == OA_OK);
 	}
 	arena_check(am);
 }
@@ -212,8 +207,7 @@ static void arena_checkpoint_op(struct arena_model *am, uint32_t *rs)
 	}
 }
 
-static void arena_rollback_op(struct arena_model *am,
-			      struct oa_arena *foreign,
+static void arena_rollback_op(struct arena_model *am, struct oa_arena *foreign,
 			      uint32_t *rs)
 {
 	struct oa_arena_checkpoint cp;
@@ -285,11 +279,8 @@ static void pool_recreate(struct pool_model *pm, uint32_t *rs)
 		(pm->block_size + pm->alignment - 1) & ~(pm->alignment - 1);
 	pm->live_count = 0;
 	pm->recent_total = 0;
-	CHECK(oa_pool_create(pm->block_size,
-			     pm->block_count,
-			     pm->alignment,
-			     NULL,
-			     &pm->pool) == OA_OK);
+	CHECK(oa_pool_create(pm->block_size, pm->block_count, pm->alignment,
+			     NULL, &pm->pool) == OA_OK);
 	pool_check(pm);
 }
 
@@ -313,8 +304,9 @@ static void pool_alloc_op(struct pool_model *pm)
 	for (size_t i = 0; i < pm->live_count; i++) {
 		uintptr_t b = (uintptr_t)pm->live[i];
 		uintptr_t d = a > b ? a - b : b - a;
-		/* Blocks sit at base + k * stride, so pairwise distances are stride
-         * multiples. Nonzero multiples of stride cannot overlap. */
+		/* Blocks sit at base + k * stride, so pairwise distances are
+		 * stride multiples. Nonzero multiples of stride cannot overlap.
+		 */
 		CHECK(d != 0 && d % pm->stride == 0);
 	}
 	CHECK(pm->live_count < MAX_POOL_BLOCKS);
@@ -422,7 +414,7 @@ int main(int argc, char **argv)
 	uint32_t rs = seed;
 
 	/* A pool that stays alive for the whole run; its blocks are foreign to
-     * the main pool and must always be rejected by oa_pool_free. */
+	 * the main pool and must always be rejected by oa_pool_free. */
 	struct oa_pool *foreign_pool = NULL;
 	CHECK(oa_pool_create(16, 8, 16, NULL, &foreign_pool) == OA_OK);
 	void *foreign_ptr = NULL;
@@ -478,8 +470,7 @@ int main(int argc, char **argv)
 	oa_arena_destroy(am.arena);
 	oa_pool_destroy(pm.pool);
 
-	printf("stress test passed (seed 0x%08" PRIx32 ", steps %lu)\n",
-	       seed,
+	printf("stress test passed (seed 0x%08" PRIx32 ", steps %lu)\n", seed,
 	       steps);
 	return 0;
 }

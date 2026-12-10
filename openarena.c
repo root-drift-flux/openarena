@@ -123,10 +123,8 @@ static unsigned char *align_pointer(unsigned char *raw, size_t alignment)
  * raw_buffer is the allocation to free on destroy, or NULL for fixed
  * arenas, which never free the caller's buffer.
  */
-static void arena_init(struct oa_arena *arena,
-		       struct oa_allocator allocator,
-		       unsigned char *buffer,
-		       unsigned char *raw_buffer,
+static void arena_init(struct oa_arena *arena, struct oa_allocator allocator,
+		       unsigned char *buffer, unsigned char *raw_buffer,
 		       size_t capacity)
 {
 	arena->allocator = allocator;
@@ -182,17 +180,13 @@ enum oa_status oa_arena_create(size_t capacity,
 		return OA_OUT_OF_MEMORY;
 	}
 
-	arena_init(arena,
-		   allocator,
-		   align_pointer(raw, OA_MAX_ALIGNMENT),
-		   raw,
+	arena_init(arena, allocator, align_pointer(raw, OA_MAX_ALIGNMENT), raw,
 		   capacity);
 	*out_arena = arena;
 	return OA_OK;
 }
 
-enum oa_status oa_arena_create_fixed(void *buffer,
-				     size_t capacity,
+enum oa_status oa_arena_create_fixed(void *buffer, size_t capacity,
 				     const struct oa_options *options,
 				     struct oa_arena **out_arena)
 {
@@ -200,10 +194,10 @@ enum oa_status oa_arena_create_fixed(void *buffer,
 		return OA_INVALID_ARGUMENT;
 
 	/*
-     * Reject a range whose end would wrap past the top of the address
-     * space. Otherwise buffer + offset wraps and alloc hands out
-     * pointers below buffer.
-     */
+	 * Reject a range whose end would wrap past the top of the address
+	 * space. Otherwise buffer + offset wraps and alloc hands out
+	 * pointers below buffer.
+	 */
 	uintptr_t top = (uintptr_t)buffer;
 	if ((uintptr_t)capacity > UINTPTR_MAX - top)
 		return OA_INVALID_ARGUMENT;
@@ -243,10 +237,8 @@ enum oa_status oa_arena_reset(struct oa_arena *arena)
 	return OA_OK;
 }
 
-enum oa_status oa_arena_alloc(struct oa_arena *arena,
-			      size_t size,
-			      size_t alignment,
-			      void **out_ptr)
+enum oa_status oa_arena_alloc(struct oa_arena *arena, size_t size,
+			      size_t alignment, void **out_ptr)
 {
 	if (arena == NULL || out_ptr == NULL || size == 0)
 		return OA_INVALID_ARGUMENT;
@@ -305,8 +297,7 @@ size_t oa_arena_bytes_remaining(const struct oa_arena *arena)
 	return arena == NULL ? 0 : arena->capacity - arena->offset;
 }
 
-enum oa_status oa_pool_create(size_t block_size,
-			      size_t block_count,
+enum oa_status oa_pool_create(size_t block_size, size_t block_count,
 			      size_t alignment,
 			      const struct oa_options *options,
 			      struct oa_pool **out_pool)

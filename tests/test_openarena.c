@@ -41,18 +41,15 @@ enum {
 
 static uint32_t current_seed;
 
-#define REQUIRE(condition)                                             \
-	do {                                                           \
-		if (!(condition)) {                                    \
-			fprintf(stderr,                                \
-				"model test failed (seed 0x%08" PRIx32 \
-				"): %s at %s:%d\n",                    \
-				current_seed,                          \
-				#condition,                            \
-				__FILE__,                              \
-				__LINE__);                             \
-			abort();                                       \
-		}                                                      \
+#define REQUIRE(condition)                                                     \
+	do {                                                                   \
+		if (!(condition)) {                                            \
+			fprintf(stderr,                                        \
+				"model test failed (seed 0x%08" PRIx32         \
+				"): %s at %s:%d\n",                            \
+				current_seed, #condition, __FILE__, __LINE__); \
+			abort();                                               \
+		}                                                              \
 	} while (0)
 
 static const size_t valid_alignments[] = {1, 2, 4, 8, 16, 32, 64, 128, 256};
@@ -61,8 +58,8 @@ enum {
 		sizeof(valid_alignments) / sizeof(valid_alignments[0])
 };
 
-static const size_t invalid_alignments[] = {
-	0, 3, 5, 6, 7, 12, 255, 257, 512, 1024, SIZE_MAX};
+static const size_t invalid_alignments[] = {0,	 3,   5,   6,	 7,	  12,
+					    255, 257, 512, 1024, SIZE_MAX};
 enum {
 	INVALID_ALIGNMENT_COUNT =
 		sizeof(invalid_alignments) / sizeof(invalid_alignments[0])
@@ -401,9 +398,8 @@ static void test_arena_null_allocator_everywhere(void)
 
 	unsigned char buffer[16];
 	arena = MARKER_ARENA;
-	assert(oa_arena_create_fixed(
-		       buffer, sizeof(buffer), &options, &arena) ==
-	       OA_OUT_OF_MEMORY);
+	assert(oa_arena_create_fixed(buffer, sizeof(buffer), &options,
+				     &arena) == OA_OUT_OF_MEMORY);
 	assert(arena == MARKER_ARENA);
 	assert(always_null_calls == 2);
 	assert(always_null_free_calls == 0);
@@ -429,9 +425,8 @@ static void test_allocator_pair_contract(void)
 	options.allocator.context = NULL;
 	assert(oa_arena_create(64, &options, &arena) == OA_INVALID_ARGUMENT);
 	assert(arena == MARKER_ARENA);
-	assert(oa_arena_create_fixed(
-		       buffer, sizeof(buffer), &options, &arena) ==
-	       OA_INVALID_ARGUMENT);
+	assert(oa_arena_create_fixed(buffer, sizeof(buffer), &options,
+				     &arena) == OA_INVALID_ARGUMENT);
 	assert(arena == MARKER_ARENA);
 	assert(oa_pool_create(16, 2, 8, &options, &pool) ==
 	       OA_INVALID_ARGUMENT);
@@ -443,9 +438,8 @@ static void test_allocator_pair_contract(void)
 	options.allocator.free = fallback_free;
 	assert(oa_arena_create(64, &options, &arena) == OA_INVALID_ARGUMENT);
 	assert(arena == MARKER_ARENA);
-	assert(oa_arena_create_fixed(
-		       buffer, sizeof(buffer), &options, &arena) ==
-	       OA_INVALID_ARGUMENT);
+	assert(oa_arena_create_fixed(buffer, sizeof(buffer), &options,
+				     &arena) == OA_INVALID_ARGUMENT);
 	assert(arena == MARKER_ARENA);
 	assert(oa_pool_create(16, 2, 8, &options, &pool) ==
 	       OA_INVALID_ARGUMENT);
@@ -528,8 +522,8 @@ static void test_arena_operations_never_allocate(void)
 	tracking_check_clean(&t);
 }
 
-static size_t
-expected_padding(unsigned char *base, size_t offset, size_t alignment)
+static size_t expected_padding(unsigned char *base, size_t offset,
+			       size_t alignment)
 {
 	uintptr_t address = (uintptr_t)(base + offset);
 	uintptr_t remainder = address & (uintptr_t)(alignment - 1);
@@ -591,8 +585,8 @@ static void test_arena_alignment_fixed(void)
 		for (size_t a = 0; a < VALID_ALIGNMENT_COUNT; a++) {
 			size_t alignment = valid_alignments[a];
 			struct oa_arena *arena = NULL;
-			assert(oa_arena_create_fixed(
-				       buffer, 1500, NULL, &arena) == OA_OK);
+			assert(oa_arena_create_fixed(buffer, 1500, NULL,
+						     &arena) == OA_OK);
 
 			void *first = NULL;
 			assert(oa_arena_alloc(arena, 1, 1, &first) == OA_OK);
@@ -629,8 +623,8 @@ static void test_arena_exact_fit_one_byte_short_padding_exhaustion(void)
 		{
 			struct oa_arena *arena = NULL;
 			size_t capacity = 1 + padding + 5;
-			assert(oa_arena_create_fixed(
-				       base, capacity, NULL, &arena) == OA_OK);
+			assert(oa_arena_create_fixed(base, capacity, NULL,
+						     &arena) == OA_OK);
 			void *first = NULL;
 			assert(oa_arena_alloc(arena, 1, 1, &first) == OA_OK);
 			assert(first == (void *)base);
@@ -655,8 +649,8 @@ static void test_arena_exact_fit_one_byte_short_padding_exhaustion(void)
 		{
 			struct oa_arena *arena = NULL;
 			size_t capacity = 1 + padding + 4;
-			assert(oa_arena_create_fixed(
-				       base, capacity, NULL, &arena) == OA_OK);
+			assert(oa_arena_create_fixed(base, capacity, NULL,
+						     &arena) == OA_OK);
 			void *first = NULL;
 			assert(oa_arena_alloc(arena, 1, 1, &first) == OA_OK);
 
@@ -678,8 +672,8 @@ static void test_arena_exact_fit_one_byte_short_padding_exhaustion(void)
 		if (padding > 0) {
 			struct oa_arena *arena = NULL;
 			size_t capacity = 1 + padding - 1;
-			assert(oa_arena_create_fixed(
-				       base, capacity, NULL, &arena) == OA_OK);
+			assert(oa_arena_create_fixed(base, capacity, NULL,
+						     &arena) == OA_OK);
 			void *first = NULL;
 			assert(oa_arena_alloc(arena, 1, 1, &first) == OA_OK);
 			assert(oa_arena_bytes_used(arena) == 1);
@@ -734,7 +728,8 @@ static void test_arena_size_max_boundaries(void)
 {
 	void *sentinel = (void *)&sentinel;
 
-	/* Owned creation with unusable capacities never reaches the allocator. */
+	/* Owned creation with unusable capacities never reaches the allocator.
+	 */
 	struct tracking_allocator t;
 	tracking_init(&t);
 	struct oa_options options;
@@ -752,18 +747,16 @@ static void test_arena_size_max_boundaries(void)
 	assert(arena == MARKER_ARENA);
 	assert(t.alloc_calls == 0);
 
-	/* Tiny fixed arena: near-SIZE_MAX requests must fail without overflow. */
+	/* Tiny fixed arena: near-SIZE_MAX requests must fail without overflow.
+	 */
 	unsigned char buffer[64];
 	arena = NULL;
 	assert(oa_arena_create_fixed(buffer, sizeof(buffer), NULL, &arena) ==
 	       OA_OK);
 
-	static const size_t huge_sizes[] = {SIZE_MAX,
-					    SIZE_MAX - 1,
-					    SIZE_MAX / 2,
-					    SIZE_MAX / 2 + 1,
-					    SIZE_MAX - 63,
-					    SIZE_MAX - 100};
+	static const size_t huge_sizes[] = {SIZE_MAX,	   SIZE_MAX - 1,
+					    SIZE_MAX / 2,  SIZE_MAX / 2 + 1,
+					    SIZE_MAX - 63, SIZE_MAX - 100};
 	for (size_t i = 0; i < sizeof(huge_sizes) / sizeof(huge_sizes[0]);
 	     i++) {
 		void *out = (void *)&sentinel;
@@ -952,10 +945,8 @@ static void test_pool_create_arithmetic_overflow(void)
 	};
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
 		pool = MARKER_POOL;
-		assert(oa_pool_create(cases[i].block_size,
-				      cases[i].block_count,
-				      cases[i].alignment,
-				      &options,
+		assert(oa_pool_create(cases[i].block_size, cases[i].block_count,
+				      cases[i].alignment, &options,
 				      &pool) == OA_OUT_OF_MEMORY);
 		assert(pool == MARKER_POOL);
 		/* The overflow check happens before any allocation. */
@@ -1068,17 +1059,8 @@ static void test_pool_alignment_and_stride(void)
 		size_t block_size;
 		size_t alignment;
 	} cases[] = {
-		{1, 1},
-		{1, 2},
-		{1, 256},
-		{13, 1},
-		{13, 16},
-		{13, 32},
-		{7, 8},
-		{64, 64},
-		{64, 128},
-		{128, 256},
-		{256, 256},
+		{1, 1}, {1, 2},	  {1, 256},  {13, 1},	 {13, 16},   {13, 32},
+		{7, 8}, {64, 64}, {64, 128}, {128, 256}, {256, 256},
 	};
 
 	void *sentinel = (void *)&sentinel;
@@ -1111,7 +1093,8 @@ static void test_pool_alignment_and_stride(void)
 			}
 		}
 
-		/* Sort addresses to verify the exact stride between neighbors. */
+		/* Sort addresses to verify the exact stride between neighbors.
+		 */
 		for (size_t i = 1; i < 3; i++) {
 			void *value = blocks[i];
 			size_t j = i;
@@ -1236,7 +1219,7 @@ static void test_pool_free_reuse_and_invalid_frees(void)
 
 	/* A pointer one stride past the last block is out of range. */
 	/* Block stride is 32 here, so these point at the slot after the last
-     * block and at an interior byte of the first block. */
+	 * block and at an interior byte of the first block. */
 	void *max_block = blocks[0];
 	void *min_block = blocks[0];
 	for (size_t i = 1; i < 4; i++) {
@@ -1404,8 +1387,7 @@ static void model_check_pool(const struct model_state *m)
 }
 
 static void model_arena_create_fixed(struct model_state *m,
-				     unsigned char *buffer,
-				     size_t capacity)
+				     unsigned char *buffer, size_t capacity)
 {
 	m->base = buffer;
 	m->capacity = capacity;
@@ -1439,8 +1421,8 @@ static void model_arena_destroy(struct model_state *m)
 	m->checkpoint_count = 0;
 }
 
-static void
-model_arena_alloc(struct model_state *m, size_t size, size_t alignment)
+static void model_arena_alloc(struct model_state *m, size_t size,
+			      size_t alignment)
 {
 	unsigned char sentinel = 0;
 	void *out = &sentinel;
@@ -1463,7 +1445,8 @@ model_arena_alloc(struct model_state *m, size_t size, size_t alignment)
 			padding =
 				expected_padding(m->base, m->offset, alignment);
 		} else {
-			/* Owned buffers are aligned to 256, so offset math applies. */
+			/* Owned buffers are aligned to 256, so offset math
+			 * applies. */
 			padding = (alignment - (m->offset & (alignment - 1))) &
 				  (alignment - 1);
 		}
@@ -1582,9 +1565,8 @@ static void model_pool_create(struct model_state *m)
 	size_t alignment =
 		valid_alignments[next_random(&m->rng) % VALID_ALIGNMENT_COUNT];
 
-	REQUIRE(oa_pool_create(
-			block_size, block_count, alignment, NULL, &m->pool) ==
-		OA_OK);
+	REQUIRE(oa_pool_create(block_size, block_count, alignment, NULL,
+			       &m->pool) == OA_OK);
 	m->pool_alignment = alignment;
 	REQUIRE(oa_pool_block_size(m->pool) == block_size);
 	REQUIRE(oa_pool_capacity(m->pool) == block_count);
@@ -1727,8 +1709,8 @@ static void model_step(struct model_state *m, uint32_t operation)
 				size_t capacity =
 					(size_t)(next_random(&m->rng) % 240) +
 					16;
-				model_arena_create_fixed(
-					m, buffer + skew, capacity);
+				model_arena_create_fixed(m, buffer + skew,
+							 capacity);
 			}
 		}
 	} else if (operation < 55) {
@@ -1771,8 +1753,7 @@ static void model_step(struct model_state *m, uint32_t operation)
 			model_check_arena(m);
 		model_check_pool(m);
 	} else {
-		model_arena_alloc(m,
-				  (size_t)(next_random(&m->rng) % 32) + 1,
+		model_arena_alloc(m, (size_t)(next_random(&m->rng) % 32) + 1,
 				  valid_alignments[next_random(&m->rng) %
 						   VALID_ALIGNMENT_COUNT]);
 	}
@@ -1790,8 +1771,8 @@ static void run_model(uint32_t seed)
 	m.foreign_buffer = foreign_buffer_storage;
 	m.foreign = &foreign_int;
 
-	REQUIRE(oa_arena_create_fixed(
-			m.foreign_buffer, 64, NULL, &m.foreign_arena) == OA_OK);
+	REQUIRE(oa_arena_create_fixed(m.foreign_buffer, 64, NULL,
+				      &m.foreign_arena) == OA_OK);
 	model_arena_create_fixed(&m, m.foreign_buffer + 16, 240);
 	model_pool_create(&m);
 
@@ -1864,10 +1845,9 @@ int main(int argc, char **argv)
 		}
 		run_model(seed);
 	} else {
-		static const uint32_t seeds[] = {UINT32_C(0x6d2b79f5),
-						 UINT32_C(0x1b873593),
-						 UINT32_C(0x85ebca6b),
-						 UINT32_C(0x9e3779b9)};
+		static const uint32_t seeds[] = {
+			UINT32_C(0x6d2b79f5), UINT32_C(0x1b873593),
+			UINT32_C(0x85ebca6b), UINT32_C(0x9e3779b9)};
 		for (size_t i = 0; i < RANDOM_SEED_COUNT; i++)
 			run_model(seeds[i]);
 	}

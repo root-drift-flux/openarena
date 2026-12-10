@@ -24,20 +24,17 @@
 #define FUZZ_MAX_BLOCKS 8u
 #define FUZZ_RECENT 4u
 
-#define FUZZ_CHECK(condition)                                       \
-	do {                                                        \
-		if (!(condition)) {                                 \
-			fprintf(stderr,                             \
-				"fuzz check failed: %s at %s:%d\n", \
-				#condition,                         \
-				__FILE__,                           \
-				__LINE__);                          \
-			abort();                                    \
-		}                                                   \
+#define FUZZ_CHECK(condition)                                               \
+	do {                                                                \
+		if (!(condition)) {                                         \
+			fprintf(stderr, "fuzz check failed: %s at %s:%d\n", \
+				#condition, __FILE__, __LINE__);            \
+			abort();                                            \
+		}                                                           \
 	} while (0)
 
-static const size_t align_table[12] = {
-	0, 1, 2, 3, 4, 8, 16, 32, 64, 128, 256, 512};
+static const size_t align_table[12] = {0,  1,  2,  3,	4,   8,
+				       16, 32, 64, 128, 256, 512};
 static const size_t bad_alignment_table[6] = {0, 3, 5, 6, 512, SIZE_MAX};
 
 static _Alignas(256) unsigned char fuzz_storage[FUZZ_FIXED_BYTES + 16];
@@ -130,8 +127,7 @@ static void arena_make(struct arena_state *a, struct cursor *c)
 		a->is_fixed = 1;
 		a->base = (uintptr_t)(fuzz_storage + skew);
 		FUZZ_CHECK(oa_arena_create_fixed(fuzz_storage + skew,
-						 a->capacity,
-						 NULL,
+						 a->capacity, NULL,
 						 &a->arena) == OA_OK);
 	} else {
 		a->is_fixed = 0;
@@ -205,8 +201,7 @@ static void arena_checkpoint_op(struct arena_state *a)
 		a->cps[a->cp_count++] = cp;
 }
 
-static void arena_rollback_op(struct arena_state *a,
-			      struct oa_arena *foreign,
+static void arena_rollback_op(struct arena_state *a, struct oa_arena *foreign,
 			      struct cursor *c)
 {
 	struct oa_arena_checkpoint cp;
@@ -273,9 +268,8 @@ static void pool_make(struct pool_state *p, struct cursor *c)
 	}
 
 	struct oa_pool *out = NULL;
-	FUZZ_CHECK(oa_pool_create(
-			   block_size, block_count, alignment, NULL, &out) ==
-		   expected);
+	FUZZ_CHECK(oa_pool_create(block_size, block_count, alignment, NULL,
+				  &out) == expected);
 	if (expected != OA_OK) {
 		FUZZ_CHECK(out == NULL);
 		return;
@@ -323,8 +317,8 @@ static size_t pool_find(const struct pool_state *p, const void *ptr)
 	return SIZE_MAX;
 }
 
-static void
-pool_free_op(struct pool_state *p, void *foreign_block, struct cursor *c)
+static void pool_free_op(struct pool_state *p, void *foreign_block,
+			 struct cursor *c)
 {
 	void *ptr;
 	unsigned sel = take(c) % 6;
@@ -386,8 +380,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			size_t size_arg = (b & 0x80)
 						  ? SIZE_MAX - (size_t)(b & 7)
 						  : (size_t)(b % 40);
-			arena_alloc_op(
-				&s.am, size_arg, align_table[take(&s.c) % 12]);
+			arena_alloc_op(&s.am, size_arg,
+				       align_table[take(&s.c) % 12]);
 			break;
 		}
 		case 1:
@@ -430,8 +424,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 				oa_arena_create_fixed(NULL, 16, NULL, &tmp) ==
 				OA_INVALID_ARGUMENT);
 			FUZZ_CHECK(tmp == ((struct oa_arena *)&fuzz_marker[0]));
-			FUZZ_CHECK(oa_arena_create_fixed(
-					   fuzz_storage, 0, NULL, &tmp) ==
+			FUZZ_CHECK(oa_arena_create_fixed(fuzz_storage, 0, NULL,
+							 &tmp) ==
 				   OA_INVALID_ARGUMENT);
 			FUZZ_CHECK(tmp == ((struct oa_arena *)&fuzz_marker[0]));
 			break;
@@ -440,12 +434,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			size_t alignment = align_table[take(&s.c) % 12];
 			struct oa_pool *tmp =
 				((struct oa_pool *)&fuzz_marker[0]);
-			enum oa_status status =
-				oa_pool_create(1 + take(&s.c) % 8,
-					       1 + take(&s.c) % 4,
-					       alignment,
-					       NULL,
-					       &tmp);
+			enum oa_status status = oa_pool_create(
+				1 + take(&s.c) % 8, 1 + take(&s.c) % 4,
+				alignment, NULL, &tmp);
 			if (alignment_supported(alignment)) {
 				FUZZ_CHECK(status == OA_OK);
 				oa_pool_destroy(tmp);
