@@ -50,7 +50,10 @@ struct oa_pool;
 /*
  * Checkpoint value returned by oa_arena_checkpoint_save. owner identifies
  * the arena that produced the checkpoint; callers must treat it as opaque
- * data and pass the checkpoint back unchanged.
+ * data and pass the checkpoint back unchanged. A checkpoint is valid only
+ * while that arena instance is alive. Do not reuse it after
+ * oa_arena_destroy, oa_arena_reset, or when a new arena occupies the same
+ * address; generation is not tracked.
  */
 struct oa_arena_checkpoint {
 	size_t offset;
@@ -160,7 +163,9 @@ enum oa_status oa_pool_alloc(struct oa_pool *pool, void **out_ptr);
  * Returns a block to the pool. Returns OA_INVALID_ARGUMENT when pool is
  * NULL. Returns OA_INVALID_FREE when ptr is NULL, is not the exact start of
  * a currently allocated block in this pool, or was already freed. On failure
- * the pool is unchanged.
+ * the pool is unchanged. Once a block is allocated again, an old pointer to
+ * it is indistinguishable from the new allocation; callers must not reuse
+ * pointers after free or oa_pool_reset.
  */
 enum oa_status oa_pool_free(struct oa_pool *pool, void *ptr);
 
