@@ -262,6 +262,14 @@ sets the bounded fuzzing time in seconds.
 - `package-consumer`: install, then build and run the C and C++ consumers
 - `linux-32-bit`: `-m32` build and tests with `gcc-multilib`
 
+## Needs improvement
+
+- `oa_arena_checkpoint` validation uses only the owning pointer and offset. A checkpoint is not safe across destroy, reset, or an arena reusing the same address; adding unique generations requires a public struct layout change.
+- `oa_pool_free` cannot distinguish a stale pointer once its block has been allocated again. Per-block generations would add storage and complexity.
+- Error statuses for impossible sizes are not fully consistent: `oa_arena_create` reports `OA_OUT_OF_MEMORY` for capacity overflow while `oa_arena_create_fixed` reports `OA_INVALID_ARGUMENT` for an address-space wrap.
+- The static library is not built with position-independent code, so linking it into a shared library may require caller build flags.
+- `.clang-tidy` excludes `clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling` because the Annex K replacements do not exist on glibc, musl, or macOS.
+
 ## Documentation
 
 - [docs/DESIGN.md](docs/DESIGN.md): representation, invariants, algorithms, and
