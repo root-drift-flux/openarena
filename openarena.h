@@ -69,9 +69,11 @@ const char *oa_status_string(enum oa_status status);
 /*
  * Creates a library-owned arena with room for capacity bytes.
  * capacity must be nonzero. The control block and an aligned backing buffer
- * are allocated through options. On failure OA_OUT_OF_MEMORY is returned and
- * *out_arena is not modified. OA_INVALID_ARGUMENT is returned when out_arena
- * is NULL, capacity is zero, or exactly one allocator callback is NULL.
+ * are allocated through options. On failure *out_arena is not modified.
+ * OA_INVALID_ARGUMENT is returned when out_arena is NULL, capacity is zero
+ * or so large that capacity plus alignment padding overflows size_t, or
+ * exactly one allocator callback is NULL. OA_OUT_OF_MEMORY is returned when
+ * an allocation fails.
  */
 enum oa_status oa_arena_create(size_t capacity,
 			       const struct oa_options *options,
@@ -138,10 +140,11 @@ size_t oa_arena_bytes_remaining(const struct oa_arena *arena);
  * nonzero; alignment must be a power of two up to 256. The internal stride
  * is block_size rounded up to a multiple of alignment. Storage and metadata
  * are allocated through options. Returns OA_INVALID_ARGUMENT for NULL
- * required arguments, zero block_size/block_count, or exactly one
- * allocator callback being NULL, OA_ALIGNMENT_INVALID
- * for invalid alignment, and OA_OUT_OF_MEMORY for arithmetic overflow or
- * allocation failure. On failure *out_pool is not modified.
+ * required arguments, zero block_size/block_count, sizes whose padded or
+ * multiplied totals overflow size_t, or exactly one allocator callback
+ * being NULL; OA_ALIGNMENT_INVALID for invalid alignment; and
+ * OA_OUT_OF_MEMORY for allocation failure. On failure *out_pool is not
+ * modified.
  */
 enum oa_status oa_pool_create(size_t block_size, size_t block_count,
 			      size_t alignment,

@@ -738,12 +738,13 @@ static void test_arena_size_max_boundaries(void)
 	options.allocator.context = &t;
 
 	struct oa_arena *arena = MARKER_ARENA;
-	assert(oa_arena_create(SIZE_MAX, &options, &arena) == OA_OUT_OF_MEMORY);
+	assert(oa_arena_create(SIZE_MAX, &options, &arena) ==
+	       OA_INVALID_ARGUMENT);
 	assert(arena == MARKER_ARENA);
 	assert(t.alloc_calls == 0);
 	arena = MARKER_ARENA;
 	assert(oa_arena_create(SIZE_MAX - 254, &options, &arena) ==
-	       OA_OUT_OF_MEMORY);
+	       OA_INVALID_ARGUMENT);
 	assert(arena == MARKER_ARENA);
 	assert(t.alloc_calls == 0);
 
@@ -947,7 +948,7 @@ static void test_pool_create_arithmetic_overflow(void)
 		pool = MARKER_POOL;
 		assert(oa_pool_create(cases[i].block_size, cases[i].block_count,
 				      cases[i].alignment, &options,
-				      &pool) == OA_OUT_OF_MEMORY);
+				      &pool) == OA_INVALID_ARGUMENT);
 		assert(pool == MARKER_POOL);
 		/* The overflow check happens before any allocation. */
 		assert(t.alloc_calls == 0);

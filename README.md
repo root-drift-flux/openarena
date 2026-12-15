@@ -71,8 +71,8 @@ struct oa_arena_checkpoint {
 | Status | Meaning |
 | --- | --- |
 | `OA_OK` | Operation succeeded |
-| `OA_INVALID_ARGUMENT` | A required pointer is `NULL`, a size is zero, or a checkpoint is invalid |
-| `OA_OUT_OF_MEMORY` | An allocator callback failed, or a library-owned size overflowed |
+| `OA_INVALID_ARGUMENT` | A required pointer is `NULL`, a size is zero or too large, or a checkpoint is invalid |
+| `OA_OUT_OF_MEMORY` | An allocator callback failed |
 | `OA_ALIGNMENT_INVALID` | Alignment is zero, not a power of two, or greater than 256 |
 | `OA_INVALID_FREE` | Pool pointer is `NULL`, not a block start, foreign, or already free |
 | `OA_EXHAUSTED` | A fixed-capacity arena or pool has no room |
@@ -266,7 +266,6 @@ sets the bounded fuzzing time in seconds.
 
 - `oa_arena_checkpoint` validation uses only the owning pointer and offset. A checkpoint is not safe across destroy, reset, or an arena reusing the same address; adding unique generations requires a public struct layout change.
 - `oa_pool_free` cannot distinguish a stale pointer once its block has been allocated again. Per-block generations would add storage and complexity.
-- Error statuses for impossible sizes are not fully consistent: `oa_arena_create` reports `OA_OUT_OF_MEMORY` for capacity overflow while `oa_arena_create_fixed` reports `OA_INVALID_ARGUMENT` for an address-space wrap.
 - The static library is not built with position-independent code, so linking it into a shared library may require caller build flags.
 - `.clang-tidy` excludes `clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling` because the Annex K replacements do not exist on glibc, musl, or macOS.
 

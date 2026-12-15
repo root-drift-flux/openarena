@@ -161,7 +161,7 @@ enum oa_status oa_arena_create(size_t capacity,
 	if (out_arena == NULL || capacity == 0)
 		return OA_INVALID_ARGUMENT;
 	if (capacity > SIZE_MAX - (OA_MAX_ALIGNMENT - 1))
-		return OA_OUT_OF_MEMORY;
+		return OA_INVALID_ARGUMENT;
 
 	struct oa_allocator allocator;
 	enum oa_status status = resolve_allocator(options, &allocator);
@@ -310,15 +310,15 @@ enum oa_status oa_pool_create(size_t block_size, size_t block_count,
 		return status;
 
 	if (block_size > SIZE_MAX - (alignment - 1))
-		return OA_OUT_OF_MEMORY;
+		return OA_INVALID_ARGUMENT;
 	size_t stride = (block_size + (alignment - 1)) & ~(alignment - 1);
 	if (block_count > SIZE_MAX / stride)
-		return OA_OUT_OF_MEMORY;
+		return OA_INVALID_ARGUMENT;
 	size_t storage_bytes = stride * block_count;
 	if (storage_bytes > SIZE_MAX - (alignment - 1))
-		return OA_OUT_OF_MEMORY;
+		return OA_INVALID_ARGUMENT;
 	if (block_count > SIZE_MAX / sizeof(size_t))
-		return OA_OUT_OF_MEMORY;
+		return OA_INVALID_ARGUMENT;
 
 	struct oa_allocator allocator;
 	status = resolve_allocator(options, &allocator);

@@ -142,7 +142,7 @@ the alignment, and then checks each product for overflow before any allocation:
 4. `block_count * stride + (alignment - 1)` must not overflow.
 5. `block_count * sizeof(size_t)` must not overflow.
 
-Overflow returns `OA_OUT_OF_MEMORY` with no allocator call. After the checks,
+Overflow returns `OA_INVALID_ARGUMENT` with no allocator call. After the checks,
 creation makes four allocator calls, in this order: the control block, the
 occupancy bytes, the free-index stack, and the raw storage. A failure at any step
 frees everything allocated earlier, in reverse order, and leaves `*out_pool`
@@ -190,15 +190,15 @@ and the control block, using the stored allocator. Destroying `NULL` is a no-op.
 
 ## Error behavior summary
 
-| Operation | Failure | State after failure |
-| --- | --- | --- |
-| `oa_arena_create` | Allocator returns `NULL`, capacity overflows, or exactly one callback is `NULL` | Output pointer unchanged, no partial objects |
-| `oa_arena_create_fixed` | Allocator returns `NULL`, buffer + capacity wraps the address space, or exactly one callback is `NULL` | Output pointer unchanged |
-| `oa_arena_alloc` | Exhausted, invalid size or alignment | Offset and output pointer unchanged |
-| `oa_arena_rollback` | Wrong owner or future offset | Offset unchanged |
-| `oa_pool_create` | Overflow, allocator failure, or exactly one callback is `NULL` | Output pointer unchanged, no partial objects |
-| `oa_pool_alloc` | Exhausted | Output pointer unchanged |
-| `oa_pool_free` | Invalid, foreign, interior, or double free | Pool unchanged |
+| Operation | Failure | Status | State after failure |
+| --- | --- | --- | --- |
+| `oa_arena_create` | Allocator returns `NULL`, capacity overflows, or exactly one callback is `NULL` | `OA_OUT_OF_MEMORY` for allocator failure, otherwise `OA_INVALID_ARGUMENT` | Output pointer unchanged, no partial objects |
+| `oa_arena_create_fixed` | Allocator returns `NULL`, buffer + capacity wraps the address space, or exactly one callback is `NULL` | `OA_OUT_OF_MEMORY` for allocator failure, otherwise `OA_INVALID_ARGUMENT` | Output pointer unchanged |
+| `oa_arena_alloc` | Exhausted, invalid size or alignment | `OA_EXHAUSTED` when full; `OA_INVALID_ARGUMENT` or `OA_ALIGNMENT_INVALID` for arguments | Offset and output pointer unchanged |
+| `oa_arena_rollback` | Wrong owner or future offset | `OA_INVALID_ARGUMENT` | Offset unchanged |
+| `oa_pool_create` | Overflow, allocator failure, or exactly one callback is `NULL` | `OA_OUT_OF_MEMORY` for allocator failure, otherwise `OA_INVALID_ARGUMENT` | Output pointer unchanged, no partial objects |
+| `oa_pool_alloc` | Exhausted | `OA_EXHAUSTED` when full; `OA_INVALID_ARGUMENT` for arguments | Output pointer unchanged |
+| `oa_pool_free` | Invalid, foreign, interior, or double free | `OA_INVALID_FREE`; `OA_INVALID_ARGUMENT` for a NULL pool | Pool unchanged |
 
 ## Known limitations
 
