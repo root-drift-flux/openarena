@@ -41,6 +41,7 @@ target_include_directories(openarena
 )
 set_target_properties(openarena PROPERTIES
     PUBLIC_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/openarena.h"
+    POSITION_INDEPENDENT_CODE ON
 )
 openarena_enable_warnings(openarena)
 

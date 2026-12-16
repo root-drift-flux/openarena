@@ -137,6 +137,12 @@ prefix through `find_package(openarena 2.0 CONFIG REQUIRED)`. Both consumers run
 arena and pool calls and check their results. The CI job installs the library
 first.
 
+The same project also builds `openarena_pic_probe`, a shared library that links
+the installed static library, and the link fails when the library's objects are
+not position independent. On Linux a non-PIC object cannot be linked into a
+shared object, which is what this check detects. Toolchains that default to
+`-fPIE` produce position-independent objects with or without the build flag.
+
 ### Formatting, static analysis, and warnings
 
 ```sh

@@ -14,9 +14,12 @@ else
 WERROR_FLAGS =
 endif
 
+PICFLAGS := $(shell $(CC) -fPIC -E -x c /dev/null >/dev/null 2>&1 && echo -fPIC)
+
 FORMAT_SOURCES = openarena.c openarena.h tests/test_openarena.c \
 	tests/stress_openarena.c fuzz/fuzz_openarena.c bench/bench_openarena.c \
-	tests/package/main.c tests/package/main.cpp
+	tests/package/main.c tests/package/main.cpp \
+	tests/package/pic_probe.c
 
 LIB_TARGET = libopenarena.a
 LIB_OBJS = openarena.o
@@ -42,6 +45,8 @@ $(LIB_TARGET): $(LIB_OBJS)
 
 %.o: %.c openarena.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WERROR_FLAGS) -I. -c -o $@ $<
+
+openarena.o: CFLAGS += $(PICFLAGS)
 
 $(TEST_TARGET): $(TEST_OBJS) $(LIB_TARGET)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(TEST_OBJS) $(LIB_TARGET) $(LDLIBS)
@@ -93,6 +98,7 @@ tidy:
 	$(CLANG_TIDY) -quiet fuzz/fuzz_openarena.c -- $(CPPFLAGS) $(CFLAGS) -I.
 	$(CLANG_TIDY) -quiet bench/bench_openarena.c -- $(CPPFLAGS) $(CFLAGS) -I.
 	$(CLANG_TIDY) -quiet tests/package/main.c -- $(CPPFLAGS) $(CFLAGS) -I.
+	$(CLANG_TIDY) -quiet tests/package/pic_probe.c -- $(CPPFLAGS) $(CFLAGS) -I.
 	$(CLANG_TIDY) -quiet tests/package/main.cpp -- -std=c++11 -I.
 
 werror:
