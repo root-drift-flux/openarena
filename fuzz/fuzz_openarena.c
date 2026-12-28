@@ -23,13 +23,38 @@
 #define FUZZ_MAX_BLOCKS 8u
 #define FUZZ_RECENT 4u
 
-#define FUZZ_CHECK(condition)                                               \
-	do {                                                                \
-		if (!(condition)) {                                         \
-			fprintf(stderr, "fuzz check failed: %s at %s:%d\n", \
-				#condition, __FILE__, __LINE__);            \
-			abort();                                            \
-		}                                                           \
+static void print_ulong(unsigned long value)
+{
+	char buf[3 * sizeof(unsigned long) + 1];
+	char *p = buf + sizeof(buf);
+	*--p = '\0';
+	do {
+		*--p = (char)('0' + value % 10);
+		value /= 10;
+	} while (value != 0);
+	fputs(p, stderr);
+}
+
+/*
+ * Prints the fuzz failure line with the condition, file, and line number,
+ * then aborts.
+ */
+static void check_fail(const char *condition, const char *file, int line)
+{
+	fputs("fuzz check failed: ", stderr);
+	fputs(condition, stderr);
+	fputs(" at ", stderr);
+	fputs(file, stderr);
+	fputc(':', stderr);
+	print_ulong((unsigned long)line);
+	fputc('\n', stderr);
+	abort();
+}
+
+#define FUZZ_CHECK(condition)                                       \
+	do {                                                        \
+		if (!(condition))                                   \
+			check_fail(#condition, __FILE__, __LINE__); \
 	} while (0)
 
 static const size_t align_table[12] = {0,  1,  2,  3,	4,   8,

@@ -42,7 +42,9 @@ static const struct scenario scenarios[] = {
 
 static void fail(const char *message)
 {
-	fprintf(stderr, "benchmark failure: %s\n", message);
+	fputs("benchmark failure: ", stderr);
+	fputs(message, stderr);
+	fputc('\n', stderr);
 	exit(1);
 }
 
@@ -195,7 +197,9 @@ int main(int argc, char **argv)
 	int runs = 5;
 
 	if (argc > 2) {
-		fprintf(stderr, "usage: %s [runs]\n", argv[0]);
+		fputs("usage: ", stderr);
+		fputs(argv[0], stderr);
+		fputs(" [runs]\n", stderr);
 		return 1;
 	}
 	if (argc == 2) {
@@ -203,7 +207,9 @@ int main(int argc, char **argv)
 		long value = strtol(argv[1], &end, 10);
 		if (argv[1][0] == '\0' || end == NULL || *end != '\0' ||
 		    value < 1 || value > MAX_RUNS) {
-			fprintf(stderr, "invalid run count: %s\n", argv[1]);
+			fputs("invalid run count: ", stderr);
+			fputs(argv[1], stderr);
+			fputc('\n', stderr);
 			return 1;
 		}
 		runs = (int)value;

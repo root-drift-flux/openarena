@@ -27,17 +27,49 @@ static void zero_bytes(void *dst, size_t count)
 		p[i] = 0;
 }
 
-#define CHECK(condition)                                                \
-	do {                                                            \
-		if (!(condition)) {                                     \
-			fprintf(stderr,                                 \
-				"stress test failed (seed 0x%08" PRIx32 \
-				", step %lu): "                         \
-				"%s at %s:%d\n",                        \
-				stress_seed, stress_step, #condition,   \
-				__FILE__, __LINE__);                    \
-			abort();                                        \
-		}                                                       \
+static void print_hex8(uint32_t value)
+{
+	static const char digits[] = "0123456789abcdef";
+	for (int shift = 28; shift >= 0; shift -= 4)
+		fputc(digits[(value >> shift) & 0xf], stderr);
+}
+
+static void print_ulong(unsigned long value)
+{
+	char buf[3 * sizeof(unsigned long) + 1];
+	char *p = buf + sizeof(buf);
+	*--p = '\0';
+	do {
+		*--p = (char)('0' + value % 10);
+		value /= 10;
+	} while (value != 0);
+	fputs(p, stderr);
+}
+
+/*
+ * Prints the stress failure line with the seed, step, condition, file, and
+ * line number, then aborts.
+ */
+static void check_fail(const char *condition, const char *file, int line)
+{
+	fputs("stress test failed (seed 0x", stderr);
+	print_hex8(stress_seed);
+	fputs(", step ", stderr);
+	print_ulong(stress_step);
+	fputs("): ", stderr);
+	fputs(condition, stderr);
+	fputs(" at ", stderr);
+	fputs(file, stderr);
+	fputc(':', stderr);
+	print_ulong((unsigned long)line);
+	fputc('\n', stderr);
+	abort();
+}
+
+#define CHECK(condition)                                            \
+	do {                                                        \
+		if (!(condition))                                   \
+			check_fail(#condition, __FILE__, __LINE__); \
 	} while (0)
 
 static const size_t valid_alignments[] = {1, 2, 4, 8, 16, 32, 64, 128, 256};
@@ -408,15 +440,21 @@ int main(int argc, char **argv)
 	unsigned long steps = STRESS_DEFAULT_STEPS;
 
 	if (argc > 3) {
-		fprintf(stderr, "usage: %s [seed [steps]]\n", argv[0]);
+		fputs("usage: ", stderr);
+		fputs(argv[0], stderr);
+		fputs(" [seed [steps]]\n", stderr);
 		return 1;
 	}
 	if (argc >= 2 && parse_u32(argv[1], &seed) != 0) {
-		fprintf(stderr, "invalid seed: %s\n", argv[1]);
+		fputs("invalid seed: ", stderr);
+		fputs(argv[1], stderr);
+		fputc('\n', stderr);
 		return 1;
 	}
 	if (argc >= 3 && parse_steps(argv[2], &steps) != 0) {
-		fprintf(stderr, "invalid step count: %s\n", argv[2]);
+		fputs("invalid step count: ", stderr);
+		fputs(argv[2], stderr);
+		fputc('\n', stderr);
 		return 1;
 	}
 

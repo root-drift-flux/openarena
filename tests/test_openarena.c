@@ -2,7 +2,6 @@
 #undef NDEBUG
 #endif
 #include <assert.h>
-#include <inttypes.h>
 #include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -55,15 +54,47 @@ enum {
 
 static uint32_t current_seed;
 
-#define REQUIRE(condition)                                                     \
-	do {                                                                   \
-		if (!(condition)) {                                            \
-			fprintf(stderr,                                        \
-				"model test failed (seed 0x%08" PRIx32         \
-				"): %s at %s:%d\n",                            \
-				current_seed, #condition, __FILE__, __LINE__); \
-			abort();                                               \
-		}                                                              \
+static void print_hex8(uint32_t value)
+{
+	static const char digits[] = "0123456789abcdef";
+	for (int shift = 28; shift >= 0; shift -= 4)
+		fputc(digits[(value >> shift) & 0xf], stderr);
+}
+
+static void print_ulong(unsigned long value)
+{
+	char buf[3 * sizeof(unsigned long) + 1];
+	char *p = buf + sizeof(buf);
+	*--p = '\0';
+	do {
+		*--p = (char)('0' + value % 10);
+		value /= 10;
+	} while (value != 0);
+	fputs(p, stderr);
+}
+
+/*
+ * Prints the model failure line with the seed, condition, file, and line
+ * number, then aborts.
+ */
+static void require_fail(const char *condition, const char *file, int line)
+{
+	fputs("model test failed (seed 0x", stderr);
+	print_hex8(current_seed);
+	fputs("): ", stderr);
+	fputs(condition, stderr);
+	fputs(" at ", stderr);
+	fputs(file, stderr);
+	fputc(':', stderr);
+	print_ulong((unsigned long)line);
+	fputc('\n', stderr);
+	abort();
+}
+
+#define REQUIRE(condition)                                            \
+	do {                                                          \
+		if (!(condition))                                     \
+			require_fail(#condition, __FILE__, __LINE__); \
 	} while (0)
 
 static const size_t valid_alignments[] = {1, 2, 4, 8, 16, 32, 64, 128, 256};
@@ -1850,14 +1881,18 @@ int main(int argc, char **argv)
 	test_pool_options_copied();
 
 	if (argc > 2) {
-		fprintf(stderr, "usage: %s [seed]\n", argv[0]);
+		fputs("usage: ", stderr);
+		fputs(argv[0], stderr);
+		fputs(" [seed]\n", stderr);
 		return 1;
 	}
 
 	if (argc == 2) {
 		uint32_t seed = 0;
 		if (parse_seed(argv[1], &seed) != 0) {
-			fprintf(stderr, "invalid seed: %s\n", argv[1]);
+			fputs("invalid seed: ", stderr);
+			fputs(argv[1], stderr);
+			fputc('\n', stderr);
 			return 1;
 		}
 		run_model(seed);
