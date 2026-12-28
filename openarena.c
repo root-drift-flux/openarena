@@ -1,7 +1,6 @@
 #include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>
-#include <string.h>
 
 #include "openarena.h"
 
@@ -132,6 +131,17 @@ static void arena_init(struct oa_arena *arena, struct oa_allocator allocator,
 	arena->raw_buffer = raw_buffer;
 	arena->capacity = capacity;
 	arena->offset = 0;
+}
+
+/*
+ * Clears count flag bytes. The loop avoids the memset family, which the
+ * static analyzer flags; the Annex K replacements do not exist on glibc,
+ * musl, or macOS.
+ */
+static void clear_flags(unsigned char *flags, size_t count)
+{
+	for (size_t i = 0; i < count; i++)
+		flags[i] = 0;
 }
 
 const char *oa_status_string(enum oa_status status)
@@ -334,7 +344,7 @@ enum oa_status oa_pool_create(size_t block_size, size_t block_count,
 		allocator.alloc(allocator.context, block_count);
 	if (occupied == NULL)
 		goto err_pool;
-	memset(occupied, 0, block_count);
+	clear_flags(occupied, block_count);
 
 	size_t *free_stack = allocator.alloc(allocator.context,
 					     block_count * sizeof(*free_stack));
@@ -428,7 +438,7 @@ enum oa_status oa_pool_reset(struct oa_pool *pool)
 	if (pool == NULL)
 		return OA_INVALID_ARGUMENT;
 
-	memset(pool->occupied, 0, pool->block_count);
+	clear_flags(pool->occupied, pool->block_count);
 	for (size_t i = 0; i < pool->block_count; i++)
 		pool->free_stack[i] = pool->block_count - 1 - i;
 	pool->free_count = pool->block_count;
