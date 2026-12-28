@@ -266,7 +266,6 @@ sets the bounded fuzzing time in seconds.
 
 - `oa_arena_checkpoint` validation uses only the owning pointer and offset. A checkpoint is not safe across destroy, reset, or an arena reusing the same address; adding unique generations requires a public struct layout change.
 - `oa_pool_free` cannot distinguish a stale pointer once its block has been allocated again. Per-block generations would add storage and complexity.
-- `.clang-tidy` excludes `clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling` because the Annex K replacements do not exist on glibc, musl, or macOS.
 
 ## Documentation
 
