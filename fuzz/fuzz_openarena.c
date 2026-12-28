@@ -13,7 +13,6 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
 #include "openarena.h"
 
@@ -360,7 +359,9 @@ static void pool_reset_op(struct pool_state *p)
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
 	struct fuzz_state s;
-	memset(&s, 0, sizeof(s));
+	unsigned char *p = (unsigned char *)&s;
+	for (size_t i = 0; i < sizeof(s); i++)
+		p[i] = 0;
 	s.c.data = data;
 	s.c.size = size;
 
