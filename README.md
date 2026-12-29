@@ -244,7 +244,7 @@ cmake --build consumer-build
 | `make clean` | Remove build outputs and the temporary fuzz corpus |
 
 Variables: `STRESS_ARGS="0x12345678 100000"` selects the stress seed and step
-count, `BENCH_RUNS=10` selects the benchmark sample count, and `FUZZ_TIME=5`
+count, `BENCH_RUNS=10` selects the benchmark sample count, and `FUZZ_TIME=10`
 sets the bounded fuzzing time in seconds.
 
 ## Continuous integration
@@ -258,7 +258,7 @@ sets the bounded fuzzing time in seconds.
 - `coverage`: GCC `--coverage -O0`, exact-count discovery of the library
   `.gcno` file, and a `.gcov` artifact
 - `quality`: `make format-check`, `make tidy`, and `make werror`
-- `fuzzing`: `make fuzz` for 5 seconds on a copy of the committed corpus
+- `fuzzing`: `make fuzz` for 60 seconds on a copy of the committed corpus
 - `package-consumer`: install, then build and run the C and C++ consumers
 - `linux-32-bit`: `-m32` build and tests with `gcc-multilib`
 

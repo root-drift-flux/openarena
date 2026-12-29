@@ -102,7 +102,7 @@ The seed corpus in `fuzz/corpus/` has seven files:
 | `random_stream_1`, `random_stream_2` | Random byte streams |
 
 ```sh
-make fuzz FUZZ_TIME=5
+make fuzz FUZZ_TIME=10
 ```
 
 `make fuzz` copies the corpus to `.fuzz-corpus` and runs against the copy, so
@@ -190,7 +190,7 @@ The workflow in `.github/workflows/ci.yml` runs:
 - `coverage`: GCC coverage build with exact-count `.gcno` discovery and a
   `.gcov` artifact
 - `quality`: `make format-check`, `make tidy`, and `make werror`
-- `fuzzing`: `make fuzz FUZZ_CC=clang FUZZ_TIME=5`
+- `fuzzing`: `make fuzz FUZZ_CC=clang FUZZ_TIME=60`
 - `package-consumer`: install, then C and C++ consumers
 - `linux-32-bit`: `-m32` build and tests
 
